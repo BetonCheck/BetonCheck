@@ -1,4 +1,4 @@
-# BetonCheck – Free phase (MVP)a
+# BetonCheck – Free phase (MVP)
 
 V brezplačni fazi sistem vsebuje **samo**:
 
