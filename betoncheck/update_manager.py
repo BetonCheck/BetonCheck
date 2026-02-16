@@ -1,0 +1,85 @@
+from __future__ import annotations
+from dataclasses import dataclass
+from typing import Any, Dict, Optional
+import datetime as dt
+import requests
+
+from betoncheck.versioning import APP_VERSION, VERSION_CHECK_URL, semver_lt
+from betoncheck.core.update_storage import load_update_state, save_update_state
+
+class UpdateError(RuntimeError):
+    pass
+
+@dataclass
+class UpdateConfig:
+    url: str = VERSION_CHECK_URL
+    timeout_s: int = 8
+    offline_grace_days: int = 7
+
+@dataclass
+class UpdateResult:
+    policy: Dict[str, Any]
+    online: bool
+    latest_available: Optional[str] = None
+
+class UpdateManager:
+    def __init__(self, cfg: UpdateConfig):
+        self.cfg = cfg
+
+    def _now_utc(self) -> dt.datetime:
+        return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+
+    def _parse_time(self, s: str | None) -> Optional[dt.datetime]:
+        if not s:
+            return None
+        try:
+            return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+        except Exception:
+            return None
+
+    def fetch_policy_online(self) -> Dict[str, Any]:
+        r = requests.get(self.cfg.url, timeout=self.cfg.timeout_s)
+        if r.status_code != 200:
+            raise UpdateError(f"Version check failed: {r.status_code} {r.text}")
+        data = r.json()
+        if "min_required_version" not in data:
+            raise UpdateError("Version policy missing: min_required_version")
+        if "latest_version" not in data:
+            data["latest_version"] = data["min_required_version"]
+        return data
+
+    def check_on_startup(self) -> UpdateResult:
+        """Online version check + offline grace (7 days)."""
+        now = self._now_utc()
+        cached = load_update_state() or {}
+        last_success = self._parse_time(cached.get("last_success_utc"))
+
+        online = True
+        try:
+            policy = self.fetch_policy_online()
+            save_update_state({"last_success_utc": now.isoformat(), "last_policy": policy})
+        except (requests.RequestException, UpdateError):
+            online = False
+            policy = cached.get("last_policy")
+
+        if not policy:
+            raise UpdateError("Ni mogoče preveriti verzije (offline) in ni shranjenega uspešnega preverjanja.")
+
+        if not online:
+            if not last_success:
+                raise UpdateError("Offline: ni shranjenega časa zadnjega uspešnega preverjanja.")
+            if (now - last_success).days > self.cfg.offline_grace_days:
+                raise UpdateError(
+                    f"Offline grace period ({self.cfg.offline_grace_days} dni) je potekel. Poveži se na internet za version check."
+                )
+
+        min_req = str(policy.get("min_required_version", "0.0.0"))
+        latest = str(policy.get("latest_version", min_req))
+
+        if semver_lt(APP_VERSION, min_req):
+            raise UpdateError(
+                f"Ta verzija aplikacije ({APP_VERSION}) je prestara. Minimalna zahtevana verzija je {min_req}."
+            )
+
+        latest_available = latest if semver_lt(APP_VERSION, latest) else None
+        return UpdateResult(policy=policy, online=online, latest_available=latest_available)
