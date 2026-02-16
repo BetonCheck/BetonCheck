@@ -1,9 +1,10 @@
-# BetonCheck – Free phase (MVP)
+# BetonCheck – Free phase (MVP)a
 
 V brezplačni fazi sistem vsebuje **samo**:
-1) **Online version check** (npr. GitHub raw JSON)
-2) **Minimal required version** (hard block)
-3) **Offline grace period 7 dni** (če ni interneta)
+
+1. **Online version check** (npr. GitHub raw JSON)
+2. **Minimal required version** (hard block)
+3. **Offline grace period 7 dni** (če ni interneta)
 
 Kasneje (monetizacija) se doda licenčni server in modularni subscription sistem.
 
@@ -21,6 +22,7 @@ Objavi JSON na GitHub (raw URL) ali drug HTTP endpoint:
 ```
 
 ### Nastavitev URL
+
 Aplikacija bere URL iz env spremenljivke:
 
 - `BETONCHECK_VERSION_URL`
