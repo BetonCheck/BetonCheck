@@ -7,20 +7,24 @@ import requests
 from betoncheck.versioning import APP_VERSION, VERSION_CHECK_URL, semver_lt
 from betoncheck.core.update_storage import load_update_state, save_update_state
 
+
 class UpdateError(RuntimeError):
     pass
+
 
 @dataclass
 class UpdateConfig:
     url: str = VERSION_CHECK_URL
     timeout_s: int = 8
-    offline_grace_days: int = 7
+    offline_grace_hours: int = 72
+
 
 @dataclass
 class UpdateResult:
     policy: Dict[str, Any]
     online: bool
     latest_available: Optional[str] = None
+
 
 class UpdateManager:
     def __init__(self, cfg: UpdateConfig):
@@ -48,30 +52,56 @@ class UpdateManager:
             data["latest_version"] = data["min_required_version"]
         return data
 
+    def _check_clock_rollback(self, now: dt.datetime, cached: dict):
+        last_seen = self._parse_time(cached.get("last_seen_utc"))
+        if last_seen and now < last_seen:
+            raise UpdateError(
+                "Zaznana je bila sprememba sistemske ure nazaj. Zagon aplikacije je blokiran."
+            )
+
     def check_on_startup(self) -> UpdateResult:
-        """Online version check + offline grace (7 days)."""
         now = self._now_utc()
         cached = load_update_state() or {}
+
+        self._check_clock_rollback(now, cached)
+
         last_success = self._parse_time(cached.get("last_success_utc"))
 
         online = True
         try:
             policy = self.fetch_policy_online()
-            save_update_state({"last_success_utc": now.isoformat(), "last_policy": policy})
+            save_update_state({
+                "last_success_utc": now.isoformat(),
+                "last_seen_utc": now.isoformat(),
+                "last_policy": policy,
+            })
         except (requests.RequestException, UpdateError):
             online = False
             policy = cached.get("last_policy")
 
         if not policy:
-            raise UpdateError("Ni mogoče preveriti verzije (offline) in ni shranjenega uspešnega preverjanja.")
+            raise UpdateError(
+                "Ni mogoče preveriti verzije (offline) in ni shranjenega uspešnega preverjanja."
+            )
 
         if not online:
             if not last_success:
-                raise UpdateError("Offline: ni shranjenega časa zadnjega uspešnega preverjanja.")
-            if (now - last_success).days > self.cfg.offline_grace_days:
                 raise UpdateError(
-                    f"Offline grace period ({self.cfg.offline_grace_days} dni) je potekel. Poveži se na internet za version check."
+                    "Offline: ni shranjenega časa zadnjega uspešnega preverjanja."
                 )
+
+            delta_hours = (now - last_success).total_seconds() / 3600.0
+
+            if delta_hours > self.cfg.offline_grace_hours:
+                raise UpdateError(
+                    f"Offline grace period ({self.cfg.offline_grace_hours} ur) je potekel. "
+                    "Poveži se na internet za version check."
+                )
+
+            save_update_state({
+                **cached,
+                "last_seen_utc": now.isoformat(),
+            })
 
         min_req = str(policy.get("min_required_version", "0.0.0"))
         latest = str(policy.get("latest_version", min_req))
@@ -82,4 +112,9 @@ class UpdateManager:
             )
 
         latest_available = latest if semver_lt(APP_VERSION, latest) else None
-        return UpdateResult(policy=policy, online=online, latest_available=latest_available)
+
+        return UpdateResult(
+            policy=policy,
+            online=online,
+            latest_available=latest_available
+        )
