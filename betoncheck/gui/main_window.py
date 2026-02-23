@@ -8,6 +8,7 @@ from typing import Optional
 from PySide6.QtCore import QEvent, QEasingCurve, QPropertyAnimation, QPoint, QRect, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QCursor, QIcon
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMenuBar,
     QMessageBox,
     QMenu,
     QPushButton,
@@ -39,6 +41,114 @@ from betoncheck.gui.shear_slab_widget import ShearSlabWidget
 from betoncheck.reporting.pdf_report import build_project_report_pdf
 from betoncheck.tasks.registry import all_tasks
 from betoncheck.versioning import APP_VERSION
+
+
+class CustomTitleBar(QWidget):
+    def __init__(self, window: QMainWindow, title: str):
+        super().__init__(window)
+        self._window = window
+        self.setObjectName("customTitleBar")
+        self.setFixedHeight(30)
+        self._drag_offset: Optional[QPoint] = None
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(8, 0, 6, 0)
+        layout.setSpacing(6)
+
+        self._title_label = QLabel(title, self)
+        self._title_label.setObjectName("customTitleLabel")
+        layout.addWidget(self._title_label, 1)
+
+        self._right_host = QWidget(self)
+        self._right_host.setObjectName("customTitleRightHost")
+        self._right_layout = QHBoxLayout(self._right_host)
+        self._right_layout.setContentsMargins(0, 0, 0, 0)
+        self._right_layout.setSpacing(4)
+
+        self._min_btn = QToolButton(self)
+        self._min_btn.setObjectName("titleBarControl")
+        self._min_btn.setText("_")
+        self._min_btn.setFixedSize(30, 22)
+        self._min_btn.clicked.connect(self._window.showMinimized)
+        self._right_layout.addWidget(self._min_btn)
+
+        self._max_btn = QToolButton(self)
+        self._max_btn.setObjectName("titleBarControl")
+        self._max_btn.setText("[ ]")
+        self._max_btn.setFixedSize(30, 22)
+        self._max_btn.clicked.connect(self._toggle_max_restore)
+        self._right_layout.addWidget(self._max_btn)
+
+        self._close_btn = QToolButton(self)
+        self._close_btn.setObjectName("titleBarClose")
+        self._close_btn.setText("X")
+        self._close_btn.setFixedSize(30, 22)
+        self._close_btn.clicked.connect(self._window.close)
+        self._right_layout.addWidget(self._close_btn)
+
+        layout.addWidget(self._right_host, 0)
+
+        self._window.installEventFilter(self)
+        self._sync_title()
+        self._sync_max_button()
+
+    def add_right_widget(self, widget: QWidget):
+        self._right_layout.insertWidget(0, widget)
+
+    def eventFilter(self, obj, event):
+        if obj is self._window:
+            if event.type() == QEvent.WindowTitleChange:
+                self._sync_title()
+            elif event.type() == QEvent.WindowStateChange:
+                self._sync_max_button()
+        return super().eventFilter(obj, event)
+
+    def _sync_title(self):
+        self._title_label.setText(self._window.windowTitle())
+
+    def _sync_max_button(self):
+        self._max_btn.setText("[]" if self._window.isMaximized() else "[ ]")
+
+    def _toggle_max_restore(self):
+        if self._window.isMaximized():
+            self._window.showNormal()
+        else:
+            self._window.showMaximized()
+        self._sync_max_button()
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._toggle_max_restore()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            clicked = self.childAt(event.pos())
+            if isinstance(clicked, QToolButton):
+                super().mousePressEvent(event)
+                return
+            wh = self._window.windowHandle()
+            if wh is not None and hasattr(wh, "startSystemMove"):
+                wh.startSystemMove()
+                event.accept()
+                return
+            self._drag_offset = event.globalPosition().toPoint() - self._window.frameGeometry().topLeft()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag_offset is not None and (event.buttons() & Qt.LeftButton):
+            self._window.move(event.globalPosition().toPoint() - self._drag_offset)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._drag_offset = None
+        super().mouseReleaseEvent(event)
 
 
 @dataclass
@@ -106,11 +216,16 @@ class DetachedWorkspaceWindow(QMainWindow):
 
     def __init__(self, content: QWidget, title: str, parent: Optional[QWidget] = None):
         super().__init__(parent)
+        self.setWindowFlag(Qt.FramelessWindowHint, True)
+        self.setWindowFlag(Qt.Window, True)
         self._tab_title = title
         self._dock_in_progress = False
         self.setWindowTitle(f"BetonCheck - {title}")
         self.resize(1100, 700)
         self._content = content
+
+        self._title_bar = CustomTitleBar(self, self.windowTitle())
+        self.setMenuWidget(self._title_bar)
 
         host = QWidget()
         host_layout = QVBoxLayout(host)
@@ -120,14 +235,14 @@ class DetachedWorkspaceWindow(QMainWindow):
         self.setCentralWidget(host)
 
         dock_icon = QIcon(str(Path(__file__).resolve().parent / "assets" / "dock_back.svg"))
-        self._dock_btn = QToolButton(self.menuBar())
+        self._dock_btn = QToolButton(self._title_bar)
         self._dock_btn.setObjectName("dockBackButton")
         self._dock_btn.setAutoRaise(True)
         self._dock_btn.setIcon(dock_icon)
         self._dock_btn.setFixedSize(22, 22)
         self._dock_btn.setToolTip("Dock back")
         self._dock_btn.clicked.connect(self.request_dock)
-        self.menuBar().setCornerWidget(self._dock_btn, Qt.TopRightCorner)
+        self._title_bar.add_right_widget(self._dock_btn)
 
     def _take_content(self) -> Optional[QWidget]:
         if self._content is None:
@@ -163,7 +278,6 @@ class DetachedWorkspaceWindow(QMainWindow):
             return
         if parent.is_point_over_workspace_tabbar(QCursor.pos()):
             self.request_dock()
-
 
 class NewProjectDialog(QDialog):
     def __init__(self, parent: Optional[QWidget] = None):
@@ -206,8 +320,21 @@ class NewProjectDialog(QDialog):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        self.setWindowFlag(Qt.FramelessWindowHint, True)
+        self.setWindowFlag(Qt.Window, True)
         self.setWindowTitle("BetonCheck")
         self.resize(1260, 760)
+        self.current_theme = "light"
+
+        self.title_bar = CustomTitleBar(self, self.windowTitle())
+        self.app_menu_bar = QMenuBar(self)
+        self._top_menu_container = QWidget(self)
+        top_layout = QVBoxLayout(self._top_menu_container)
+        top_layout.setContentsMargins(0, 0, 0, 0)
+        top_layout.setSpacing(0)
+        top_layout.addWidget(self.title_bar)
+        top_layout.addWidget(self.app_menu_bar)
+        self.setMenuWidget(self._top_menu_container)
 
         self.recent_projects: list[Path] = []
         self.default_project_root: Optional[Path] = None
@@ -227,7 +354,7 @@ class MainWindow(QMainWindow):
         self.new_project_pane_btn.setToolTip("New project")
         self.new_project_pane_btn.setFixedSize(24, 24)
         self.new_project_pane_btn.clicked.connect(self.on_new_project_plus_clicked)
-        self.dock_all_btn = QToolButton(self.menuBar())
+        self.dock_all_btn = QToolButton(self.app_menu_bar)
         self.dock_all_btn.setObjectName("dockAllButton")
         self.dock_all_btn.setAutoRaise(True)
         self.dock_all_btn.setIcon(QIcon(str(Path(__file__).resolve().parent / "assets" / "dock_all.svg")))
@@ -236,7 +363,7 @@ class MainWindow(QMainWindow):
         self.dock_all_btn.setCursor(Qt.PointingHandCursor)
         self.dock_all_btn.setVisible(False)
         self.dock_all_btn.clicked.connect(self.dock_all_tabs)
-        self.menuBar().setCornerWidget(self.dock_all_btn, Qt.TopRightCorner)
+        self.app_menu_bar.setCornerWidget(self.dock_all_btn, Qt.TopRightCorner)
         self._tab_rename_editor: Optional[QLineEdit] = None
         self._tab_rename_index: int = -1
         self._tab_rename_old_name: str = ""
@@ -258,27 +385,69 @@ class MainWindow(QMainWindow):
 
     def _apply_modern_theme(self):
         close_icon_path = (Path(__file__).resolve().parent / "assets" / "close_tab.svg").as_posix()
-        style = """
+        app = QApplication.instance()
+        if app is None:
+            return
+        style = self._build_theme_stylesheet(self.current_theme)
+        app.setStyleSheet(style.replace("__CLOSE_ICON__", close_icon_path))
+
+    def _build_theme_stylesheet(self, theme: str) -> str:
+        if theme == "dark":
+            return """
+            QWidget {
+                background: #0f1720;
+                color: #d7e1ec;
+            }
             QMainWindow {
-                background: #f3f5f8;
-                color: #1f2937;
+                background: #0f1720;
+                color: #e5ecf5;
+            }
+            QLabel {
+                color: #d7e1ec;
+                background: transparent;
+            }
+            QWidget#customTitleBar {
+                background: #8c9095;
+                border-bottom: 1px solid #777b80;
+            }
+            QLabel#customTitleLabel {
+                color: #000000;
+                font-weight: 600;
+                background: transparent;
+            }
+            QToolButton#titleBarControl, QToolButton#titleBarClose {
+                background: transparent;
+                color: #000000;
+                border: 1px solid transparent;
+                border-radius: 4px;
+            }
+            QToolButton#titleBarControl:hover {
+                background: #a2a6ab;
+                border-color: #8b9095;
+            }
+            QToolButton#titleBarClose:hover {
+                background: #d34c4c;
+                color: #ffffff;
+                border-color: #b54141;
             }
             QMenuBar {
-                background: #ffffff;
-                border-bottom: 1px solid #dbe2ea;
+                background: #cad0d6;
+                border-bottom: 1px solid #b2bac4;
                 padding: 4px 8px;
             }
             QMenuBar::item {
                 padding: 6px 10px;
                 border-radius: 8px;
                 background: transparent;
+                color: #000000;
             }
             QMenuBar::item:selected {
-                background: #e9eff8;
+                background: #bcc4cd;
             }
             QMenu {
-                background: #ffffff;
-                border: 1px solid #dbe2ea;
+                background: #f4f6f9;
+                color: #000000;
+                border: 1px solid #d9dee6;
                 padding: 4px;
             }
             QMenu::item {
@@ -286,7 +455,260 @@ class MainWindow(QMainWindow):
                 border-radius: 6px;
             }
             QMenu::item:selected {
-                background: #e9eff8;
+                background: #e7ebf0;
+            }
+            QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {
+                background: #111b27;
+                color: #e7eef6;
+                border: 1px solid #2f4256;
+                selection-background-color: #2a4058;
+                selection-color: #f7fbff;
+            }
+            QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {
+                color: #8aa0b6;
+                background: #0f1720;
+                border: 1px solid #263647;
+            }
+            QHeaderView::section {
+                background: #13202d;
+                color: #e6eef7;
+                border: 1px solid #2b3a4d;
+                padding: 4px 6px;
+            }
+            QTabWidget#workspaceTabs::pane {
+                border-left: 1px solid #2b3a4d;
+                border-right: 1px solid #2b3a4d;
+                border-bottom: 1px solid #2b3a4d;
+                border-top: none;
+                border-radius: 0px;
+                background: #0f1720;
+                top: 0px;
+            }
+            QTabWidget#workspaceTabs QTabBar {
+                qproperty-drawBase: 0;
+                border: none;
+            }
+            QTabWidget#workspaceTabs QTabBar::tab {
+                background: #1a2736;
+                color: #9fb2c7;
+                border: 1px solid #2b3a4d;
+                border-bottom: none;
+                padding: 8px 40px 8px 12px;
+                border-top-left-radius: 6px;
+                border-top-right-radius: 6px;
+            }
+            QTabWidget#workspaceTabs QTabBar::tab:selected {
+                background: #0f1720;
+                color: #f2f6fb;
+            }
+            QTabWidget#workspaceTabs QTabBar::tab:hover {
+                background: #233347;
+            }
+            QTabWidget#workspaceTabs QTabBar::close-button {
+                image: url("__CLOSE_ICON__");
+                subcontrol-origin: padding;
+                subcontrol-position: right;
+                width: 12px;
+                height: 12px;
+                margin-right: 5px;
+            }
+            QTabWidget#workspaceTabs QTabBar::close-button:hover {
+                background: #3b4f64;
+                border-radius: 2px;
+            }
+            QTabWidget#taskTabs::pane {
+                border: 1px solid #2b3a4d;
+                border-top-left-radius: 0px;
+                border-top-right-radius: 0px;
+                border-bottom-left-radius: 10px;
+                border-bottom-right-radius: 10px;
+                background: #0f1720;
+                bottom: -1px;
+            }
+            QTabWidget#taskTabs QTabBar::tab {
+                background: #1a2736;
+                color: #9fb2c7;
+                border: 1px solid #2b3a4d;
+                border-top: none;
+                padding: 8px 42px 8px 12px;
+                margin-right: 4px;
+                border-top-left-radius: 0px;
+                border-top-right-radius: 0px;
+                border-bottom-left-radius: 8px;
+                border-bottom-right-radius: 8px;
+            }
+            QTabWidget#taskTabs QTabBar::tab:selected {
+                background: #0f1720;
+                color: #f2f6fb;
+            }
+            QTabWidget#taskTabs QTabBar::tab:hover {
+                background: #233347;
+            }
+            QTabWidget#taskTabs QTabBar::close-button {
+                image: url("__CLOSE_ICON__");
+                subcontrol-origin: padding;
+                subcontrol-position: right;
+                width: 12px;
+                height: 12px;
+                right: 14px;
+            }
+            QTabWidget#taskTabs QTabBar::close-button:hover {
+                background: #3b4f64;
+                border-radius: 2px;
+            }
+            QSplitter::handle {
+                background: #2b3a4d;
+                width: 1px;
+            }
+            QTreeWidget, QListWidget {
+                background: #111b27;
+                color: #d7e1ec;
+                border: 1px solid #2b3a4d;
+                border-radius: 10px;
+                outline: 0;
+                padding: 4px;
+                alternate-background-color: #142232;
+                selection-background-color: #2a4058;
+                selection-color: #f2f6fb;
+            }
+            QTreeWidget::item, QListWidget::item {
+                border-radius: 6px;
+                padding: 6px;
+                margin: 1px;
+            }
+            QTreeWidget::item:selected, QListWidget::item:selected {
+                background: #2a4058;
+                color: #f2f6fb;
+            }
+            QTreeWidget::item:disabled, QListWidget::item:disabled {
+                color: #90a4b9;
+            }
+            QPushButton {
+                background: #162331;
+                color: #d7e1ec;
+                border: 1px solid #314457;
+                border-radius: 10px;
+                padding: 8px 12px;
+                font-weight: 600;
+            }
+            QPushButton:hover {
+                background: #1f3145;
+                border-color: #3f5670;
+            }
+            QPushButton:pressed {
+                background: #2b3f57;
+            }
+            QPushButton:disabled {
+                color: #71849a;
+                background: #111b27;
+                border-color: #28384b;
+            }
+            QLabel#startTitle {
+                font-size: 24px;
+                font-weight: 700;
+                color: #f2f6fb;
+            }
+            QLabel#sectionTitle {
+                font-size: 14px;
+                font-weight: 700;
+                color: #bccbda;
+                margin-top: 4px;
+                margin-bottom: 2px;
+            }
+            QWidget#leftPanel, QWidget#rightPanel {
+                background: #111b27;
+                border: 1px solid #2b3a4d;
+                border-radius: 12px;
+            }
+            QPushButton#exampleCard {
+                background: #162331;
+                border: 1px dashed #36506a;
+                border-radius: 12px;
+            }
+            QPushButton#panePlusButton {
+                background: transparent;
+                border: none;
+                color: #a8bdd3;
+                font-size: 18px;
+                font-weight: 600;
+                padding: 0px;
+            }
+            QPushButton#panePlusButton:hover {
+                color: #f2f6fb;
+                background: transparent;
+                border: none;
+            }
+            QPushButton#panePlusButton:pressed {
+                color: #ffffff;
+                background: transparent;
+                border: none;
+            }
+            QToolButton#dockAllButton, QToolButton#dockBackButton {
+                background: transparent;
+                border: none;
+                padding: 0px;
+            }
+            QToolButton#dockAllButton:hover, QToolButton#dockBackButton:hover {
+                background: #213246;
+                border: 1px solid #3a5168;
+                border-radius: 6px;
+            }
+            """
+        return """
+            QMainWindow {
+                background: #f3f5f8;
+                color: #1f2937;
+            }
+            QWidget#customTitleBar {
+                background: #8c9095;
+                border-bottom: 1px solid #777b80;
+            }
+            QLabel#customTitleLabel {
+                color: #000000;
+                font-weight: 600;
+                background: transparent;
+            }
+            QToolButton#titleBarControl, QToolButton#titleBarClose {
+                background: transparent;
+                color: #000000;
+                border: 1px solid transparent;
+                border-radius: 4px;
+            }
+            QToolButton#titleBarControl:hover {
+                background: #a2a6ab;
+                border-color: #8b9095;
+            }
+            QToolButton#titleBarClose:hover {
+                background: #d34c4c;
+                color: #ffffff;
+                border-color: #b54141;
+            }
+            QMenuBar {
+                background: #cad0d6;
+                border-bottom: 1px solid #b2bac4;
+                padding: 4px 8px;
+            }
+            QMenuBar::item {
+                padding: 6px 10px;
+                border-radius: 8px;
+                background: transparent;
+                color: #000000;
+            }
+            QMenuBar::item:selected {
+                background: #bcc4cd;
+            }
+            QMenu {
+                background: #f4f6f9;
+                color: #000000;
+                border: 1px solid #d9dee6;
+                padding: 4px;
+            }
+            QMenu::item {
+                padding: 7px 12px;
+                border-radius: 6px;
+            }
+            QMenu::item:selected {
+                background: #e7ebf0;
             }
             QTabWidget#workspaceTabs::pane {
                 border-left: 1px solid #dbe2ea;
@@ -460,7 +882,17 @@ class MainWindow(QMainWindow):
                 border-radius: 6px;
             }
             """
-        self.setStyleSheet(style.replace("__CLOSE_ICON__", close_icon_path))
+
+    def set_theme(self, theme: str):
+        if theme not in ("light", "dark"):
+            return
+        if self.current_theme == theme:
+            return
+        self.current_theme = theme
+        self._apply_modern_theme()
+        if hasattr(self, "theme_light_action") and hasattr(self, "theme_dark_action"):
+            self.theme_light_action.setChecked(theme == "light")
+            self.theme_dark_action.setChecked(theme == "dark")
 
     def on_new_project_plus_clicked(self):
         base = self.new_project_pane_btn.geometry()
@@ -650,7 +1082,7 @@ class MainWindow(QMainWindow):
         return rect.contains(global_pos)
 
     def _make_actions(self):
-        menubar = self.menuBar()
+        menubar = self.app_menu_bar
 
         filem = menubar.addMenu("File")
 
@@ -721,17 +1153,20 @@ class MainWindow(QMainWindow):
             units_menu.addAction(action)
 
         display_menu = menu.addMenu("Display")
-        light = QAction("Light", self)
-        light.setCheckable(True)
-        light.setChecked(True)
-        dark = QAction("Dark", self)
-        dark.setCheckable(True)
+        self.theme_light_action = QAction("Light", self)
+        self.theme_light_action.setCheckable(True)
+        self.theme_light_action.setChecked(self.current_theme == "light")
+        self.theme_light_action.triggered.connect(lambda checked: self.set_theme("light") if checked else None)
+        self.theme_dark_action = QAction("Dark", self)
+        self.theme_dark_action.setCheckable(True)
+        self.theme_dark_action.setChecked(self.current_theme == "dark")
+        self.theme_dark_action.triggered.connect(lambda checked: self.set_theme("dark") if checked else None)
         display_group = QActionGroup(self)
         display_group.setExclusive(True)
-        display_group.addAction(light)
-        display_group.addAction(dark)
-        display_menu.addAction(light)
-        display_menu.addAction(dark)
+        display_group.addAction(self.theme_light_action)
+        display_group.addAction(self.theme_dark_action)
+        display_menu.addAction(self.theme_light_action)
+        display_menu.addAction(self.theme_dark_action)
 
         self.show_start_tab_action = QAction("Show starting tab", self)
         self.show_start_tab_action.setCheckable(True)
