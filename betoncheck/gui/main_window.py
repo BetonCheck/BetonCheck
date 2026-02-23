@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSplitter,
     QStackedWidget,
+    QTabBar,
     QTabWidget,
     QTreeWidget,
     QTreeWidgetItem,
@@ -58,7 +59,7 @@ class MainWindow(QMainWindow):
 
         self.start_tab = self._build_start_tab()
         self.workspace_tabs.addTab(self.start_tab, "Start")
-        self.workspace_tabs.tabBar().setTabButton(0, self.workspace_tabs.tabBar().RightSide, None)
+        self.workspace_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
 
         self.project_tab: Optional[QWidget] = None
         self.project_ui: Optional[ProjectUi] = None
@@ -257,7 +258,7 @@ class MainWindow(QMainWindow):
         task_tabs.tabCloseRequested.connect(self.on_task_tab_close)
         task_tabs.currentChanged.connect(self.on_task_tab_changed)
         task_tabs.addTab(task_stack, "Task area")
-        task_tabs.tabBar().setTabButton(0, task_tabs.tabBar().RightSide, None)
+        task_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
 
         right_layout.addWidget(task_tabs)
         splitter.addWidget(right)
@@ -283,7 +284,7 @@ class MainWindow(QMainWindow):
         if enabled:
             if self.workspace_tabs.indexOf(self.start_tab) == -1:
                 self.workspace_tabs.insertTab(0, self.start_tab, "Start")
-                self.workspace_tabs.tabBar().setTabButton(0, self.workspace_tabs.tabBar().RightSide, None)
+                self.workspace_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
         else:
             idx = self.workspace_tabs.indexOf(self.start_tab)
             if idx >= 0:
@@ -544,4 +545,6 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "BetonCheck", "Report created.")
         except Exception as ex:
             QMessageBox.critical(self, "Error", f"Report export failed: {ex}")
+
+
 
