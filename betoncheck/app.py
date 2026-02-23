@@ -10,7 +10,7 @@ from betoncheck.versioning import APP_VERSION, VERSION_CHECK_URL
 def main():
     app = QApplication(sys.argv)
 
-    um = UpdateManager(UpdateConfig(url=VERSION_CHECK_URL, offline_grace_days=7))
+    um = UpdateManager(UpdateConfig(url=VERSION_CHECK_URL, offline_grace_hours=24))
 
     try:
         res = um.check_on_startup()
@@ -29,10 +29,11 @@ def main():
         QMessageBox.warning(
             None,
             "BetonCheck",
-            "Ni internetne povezave. Aplikacija deluje v offline režimu (grace period 7 dni od zadnjega uspešnega preverjanja)."
+            "Ni internetne povezave. Aplikacija deluje v offline režimu (grace period 1 dan od zadnjega uspešnega preverjanja)."
         )
 
     w = MainWindow()
     w.show()
 
     sys.exit(app.exec())
+
