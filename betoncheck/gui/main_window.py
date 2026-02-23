@@ -4,13 +4,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
     QFileDialog,
+    QFormLayout,
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
@@ -42,6 +46,61 @@ class ProjectUi:
     task_stack: QStackedWidget
 
 
+class DetachedTabWindow(QMainWindow):
+    reattach_requested = Signal(QWidget, str)
+
+    def __init__(self, content: QWidget, title: str, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._tab_title = title
+        self.setWindowTitle(f"BetonCheck - {title}")
+        self.resize(1100, 700)
+        self.setCentralWidget(content)
+
+    def closeEvent(self, event):
+        content = self.takeCentralWidget()
+        if content is not None:
+            self.reattach_requested.emit(content, self._tab_title)
+        event.accept()
+
+
+class NewProjectDialog(QDialog):
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setWindowTitle("New project")
+        self.resize(560, 170)
+
+        root = QVBoxLayout(self)
+        form = QFormLayout()
+
+        self.name_edit = QLineEdit()
+        self.name_edit.setPlaceholderText("e.g. Project 1")
+        form.addRow("Name of project:", self.name_edit)
+
+        path_row = QHBoxLayout()
+        self.path_edit = QLineEdit()
+        self.path_edit.setPlaceholderText("Choose or type base path")
+        browse_btn = QPushButton("Browse...")
+        browse_btn.clicked.connect(self.browse_path)
+        path_row.addWidget(self.path_edit, 1)
+        path_row.addWidget(browse_btn, 0)
+        form.addRow("Path of project:", path_row)
+
+        root.addLayout(form)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        root.addWidget(buttons)
+
+    def browse_path(self):
+        d = QFileDialog.getExistingDirectory(self, "Choose project base folder")
+        if d:
+            self.path_edit.setText(d)
+
+    def get_values(self) -> tuple[str, str]:
+        return self.name_edit.text().strip(), self.path_edit.text().strip()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -53,19 +112,211 @@ class MainWindow(QMainWindow):
 
         self.recent_projects: list[Path] = []
         self.workspace_tabs = QTabWidget()
+        self.workspace_tabs.setObjectName("workspaceTabs")
         self.workspace_tabs.setTabsClosable(True)
+        self.workspace_tabs.setMovable(True)
         self.workspace_tabs.tabCloseRequested.connect(self.on_workspace_tab_close)
+        self.workspace_tabs.tabBarDoubleClicked.connect(self.on_workspace_tab_double_click)
+        self.new_project_tab_btn = QPushButton("+")
+        self.new_project_tab_btn.setObjectName("newProjectTabButton")
+        self.new_project_tab_btn.setFixedSize(24, 24)
+        self.new_project_tab_btn.setToolTip("New project")
+        self.new_project_tab_btn.clicked.connect(self.new_project)
+        self.workspace_tabs.setCornerWidget(self.new_project_tab_btn, Qt.TopRightCorner)
         self.setCentralWidget(self.workspace_tabs)
 
         self.start_tab = self._build_start_tab()
         self.workspace_tabs.addTab(self.start_tab, "Start")
-        self.workspace_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
 
         self.project_tab: Optional[QWidget] = None
         self.project_ui: Optional[ProjectUi] = None
         self.task_tab_by_id: dict[str, int] = {}
+        self.detached_workspace_tabs: dict[QWidget, DetachedTabWindow] = {}
 
         self._make_actions()
+        self._apply_modern_theme()
+
+    def _apply_modern_theme(self):
+        close_icon_path = (Path(__file__).resolve().parent / "assets" / "close_tab.svg").as_posix()
+        style = """
+            QMainWindow {
+                background: #f3f5f8;
+                color: #1f2937;
+            }
+            QMenuBar {
+                background: #ffffff;
+                border-bottom: 1px solid #dbe2ea;
+                padding: 4px 8px;
+            }
+            QMenuBar::item {
+                padding: 6px 10px;
+                border-radius: 8px;
+                background: transparent;
+            }
+            QMenuBar::item:selected {
+                background: #e9eff8;
+            }
+            QMenu {
+                background: #ffffff;
+                border: 1px solid #dbe2ea;
+                padding: 4px;
+            }
+            QMenu::item {
+                padding: 7px 12px;
+                border-radius: 6px;
+            }
+            QMenu::item:selected {
+                background: #e9eff8;
+            }
+            QTabWidget#workspaceTabs::pane {
+                border: 1px solid #dbe2ea;
+                border-radius: 0px;
+                background: #ffffff;
+                top: -1px;
+            }
+            QTabWidget#workspaceTabs QTabBar::tab {
+                background: #e7ecf3;
+                color: #243447;
+                border: 1px solid #dbe2ea;
+                border-bottom: none;
+                padding: 8px 42px 8px 12px;
+                margin-right: 4px;
+                border-top-left-radius: 6px;
+                border-top-right-radius: 6px;
+            }
+            QTabWidget#workspaceTabs QTabBar::tab:selected {
+                background: #ffffff;
+                color: #0f172a;
+            }
+            QTabWidget#workspaceTabs QTabBar::tab:hover {
+                background: #dde6f1;
+            }
+            QTabWidget#workspaceTabs QTabBar::close-button {
+                image: url("__CLOSE_ICON__");
+                subcontrol-origin: padding;
+                subcontrol-position: right;
+                width: 12px;
+                height: 12px;
+                right: 14px;
+            }
+            QTabWidget#workspaceTabs QTabBar::close-button:hover {
+                background: #e2e8f0;
+                border-radius: 2px;
+            }
+            QTabWidget#taskTabs::pane {
+                border: 1px solid #dbe2ea;
+                border-top-left-radius: 0px;
+                border-top-right-radius: 0px;
+                border-bottom-left-radius: 10px;
+                border-bottom-right-radius: 10px;
+                background: #ffffff;
+                bottom: -1px;
+            }
+            QTabWidget#taskTabs QTabBar::tab {
+                background: #e7ecf3;
+                color: #243447;
+                border: 1px solid #dbe2ea;
+                border-top: none;
+                padding: 8px 42px 8px 12px;
+                margin-right: 4px;
+                border-top-left-radius: 0px;
+                border-top-right-radius: 0px;
+                border-bottom-left-radius: 8px;
+                border-bottom-right-radius: 8px;
+            }
+            QTabWidget#taskTabs QTabBar::tab:selected {
+                background: #ffffff;
+                color: #0f172a;
+            }
+            QTabWidget#taskTabs QTabBar::tab:hover {
+                background: #dde6f1;
+            }
+            QTabWidget#taskTabs QTabBar::close-button {
+                image: url("__CLOSE_ICON__");
+                subcontrol-origin: padding;
+                subcontrol-position: right;
+                width: 12px;
+                height: 12px;
+                right: 14px;
+            }
+            QTabWidget#taskTabs QTabBar::close-button:hover {
+                background: #e2e8f0;
+                border-radius: 2px;
+            }
+            QSplitter::handle {
+                background: #e5eaf1;
+                width: 1px;
+            }
+            QTreeWidget, QListWidget {
+                background: #ffffff;
+                border: 1px solid #dbe2ea;
+                border-radius: 10px;
+                outline: 0;
+                padding: 4px;
+            }
+            QTreeWidget::item, QListWidget::item {
+                border-radius: 6px;
+                padding: 6px;
+                margin: 1px;
+            }
+            QTreeWidget::item:selected, QListWidget::item:selected {
+                background: #dce9ff;
+                color: #0f172a;
+            }
+            QPushButton {
+                background: #ffffff;
+                color: #1f2937;
+                border: 1px solid #cfd9e5;
+                border-radius: 10px;
+                padding: 8px 12px;
+                font-weight: 600;
+            }
+            QPushButton:hover {
+                background: #f4f8ff;
+                border-color: #b7c8df;
+            }
+            QPushButton:pressed {
+                background: #eaf1fb;
+            }
+            QPushButton:disabled {
+                color: #95a1b1;
+                background: #f4f6f8;
+                border-color: #dfe5ec;
+            }
+            QLabel#startTitle {
+                font-size: 24px;
+                font-weight: 700;
+                color: #0f172a;
+            }
+            QLabel#sectionTitle {
+                font-size: 14px;
+                font-weight: 700;
+                color: #334155;
+                margin-top: 4px;
+                margin-bottom: 2px;
+            }
+            QWidget#leftPanel, QWidget#rightPanel {
+                background: #f8fafc;
+                border: 1px solid #dbe2ea;
+                border-radius: 12px;
+            }
+            QPushButton#exampleCard {
+                background: #f8fbff;
+                border: 1px dashed #c8d7ea;
+                border-radius: 12px;
+            }
+            QPushButton#newProjectTabButton {
+                border-radius: 6px;
+                padding: 0px;
+                min-width: 24px;
+                min-height: 24px;
+                max-width: 24px;
+                max-height: 24px;
+                font-size: 18px;
+                font-weight: 500;
+            }
+            """
+        self.setStyleSheet(style.replace("__CLOSE_ICON__", close_icon_path))
 
     def _make_actions(self):
         menubar = self.menuBar()
@@ -80,6 +331,10 @@ class MainWindow(QMainWindow):
         a_open.triggered.connect(self.open_project)
         filem.addAction(a_open)
 
+        a_open_example = QAction("Open Example...", self)
+        a_open_example.triggered.connect(self.open_example)
+        filem.addAction(a_open_example)
+
         a_save = QAction("Save", self)
         a_save.triggered.connect(self.save)
         filem.addAction(a_save)
@@ -87,18 +342,6 @@ class MainWindow(QMainWindow):
         a_save_as = QAction("Save as...", self)
         a_save_as.triggered.connect(self.save_as)
         filem.addAction(a_save_as)
-
-        filem.addSeparator()
-
-        a_add_task = QAction("Add task...", self)
-        a_add_task.triggered.connect(self.add_task)
-        filem.addAction(a_add_task)
-
-        filem.addSeparator()
-
-        a_report = QAction("Export report (PDF)...", self)
-        a_report.triggered.connect(self.export_report)
-        filem.addAction(a_report)
 
         filem.addSeparator()
 
@@ -176,14 +419,18 @@ class MainWindow(QMainWindow):
     def _build_start_tab(self) -> QWidget:
         page = QWidget()
         root = QHBoxLayout(page)
+        root.setContentsMargins(14, 14, 14, 14)
+        root.setSpacing(14)
 
         left = QWidget()
+        left.setObjectName("leftPanel")
         left.setMinimumWidth(220)
         left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(8, 8, 8, 8)
+        left_layout.setContentsMargins(12, 12, 12, 12)
+        left_layout.setSpacing(10)
 
         title = QLabel("Start")
-        title.setStyleSheet("font-weight: 700; font-size: 16px;")
+        title.setObjectName("startTitle")
         left_layout.addWidget(title)
 
         new_btn = QPushButton("New project")
@@ -194,18 +441,25 @@ class MainWindow(QMainWindow):
         open_btn.clicked.connect(self.open_project)
         left_layout.addWidget(open_btn)
 
-        left_layout.addWidget(QLabel("Recent projects"))
+        recent_title = QLabel("Recent projects")
+        recent_title.setObjectName("sectionTitle")
+        left_layout.addWidget(recent_title)
         self.recent_list = QListWidget()
+        self.recent_list.setAlternatingRowColors(True)
         self.recent_list.itemDoubleClicked.connect(self.open_recent_project)
         left_layout.addWidget(self.recent_list, 1)
 
         root.addWidget(left, 0)
 
         right = QWidget()
+        right.setObjectName("rightPanel")
         right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(8, 8, 8, 8)
+        right_layout.setContentsMargins(12, 12, 12, 12)
+        right_layout.setSpacing(10)
 
-        right_layout.addWidget(QLabel("Example tasks"))
+        examples_title = QLabel("Example tasks")
+        examples_title.setObjectName("sectionTitle")
+        right_layout.addWidget(examples_title)
 
         grid_holder = QWidget()
         grid = QGridLayout(grid_holder)
@@ -215,12 +469,14 @@ class MainWindow(QMainWindow):
         examples = ["Slab - ULS", "Beam - SLS", "Shear slab"]
         for i, name in enumerate(examples):
             btn = QPushButton(name)
+            btn.setObjectName("exampleCard")
             btn.setMinimumSize(150, 100)
             btn.clicked.connect(self.new_project)
             grid.addWidget(btn, i // 4, i % 4)
 
         for i in range(len(examples), 8):
             ph = QPushButton("...")
+            ph.setObjectName("exampleCard")
             ph.setEnabled(False)
             ph.setMinimumSize(150, 100)
             grid.addWidget(ph, i // 4, i % 4)
@@ -233,13 +489,17 @@ class MainWindow(QMainWindow):
     def _create_project_tab(self) -> tuple[QWidget, ProjectUi]:
         page = QWidget()
         root = QVBoxLayout(page)
+        root.setContentsMargins(14, 14, 14, 14)
+        root.setSpacing(10)
 
         splitter = QSplitter(Qt.Horizontal)
+        splitter.setChildrenCollapsible(False)
         root.addWidget(splitter)
 
         tree = QTreeWidget()
         tree.setHeaderLabels(["Project"])
         tree.setMinimumWidth(230)
+        tree.setAlternatingRowColors(True)
         tree.itemSelectionChanged.connect(self.on_tree_select)
         splitter.addWidget(tree)
 
@@ -253,10 +513,13 @@ class MainWindow(QMainWindow):
         task_stack.addWidget(placeholder)
 
         task_tabs = QTabWidget()
+        task_tabs.setObjectName("taskTabs")
         task_tabs.setTabPosition(QTabWidget.South)
         task_tabs.setTabsClosable(True)
+        task_tabs.setMovable(True)
         task_tabs.tabCloseRequested.connect(self.on_task_tab_close)
         task_tabs.currentChanged.connect(self.on_task_tab_changed)
+        task_tabs.tabBar().tabMoved.connect(self.on_task_tab_moved)
         task_tabs.addTab(task_stack, "Task area")
         task_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
 
@@ -284,7 +547,6 @@ class MainWindow(QMainWindow):
         if enabled:
             if self.workspace_tabs.indexOf(self.start_tab) == -1:
                 self.workspace_tabs.insertTab(0, self.start_tab, "Start")
-                self.workspace_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
         else:
             idx = self.workspace_tabs.indexOf(self.start_tab)
             if idx >= 0:
@@ -293,7 +555,7 @@ class MainWindow(QMainWindow):
     def on_workspace_tab_close(self, index: int):
         widget = self.workspace_tabs.widget(index)
         if widget is self.start_tab:
-            return
+            self.show_start_tab_action.setChecked(False)
         if widget is self.project_tab:
             self.project_tab = None
             self.project_ui = None
@@ -301,6 +563,32 @@ class MainWindow(QMainWindow):
             self.project_dir = None
             self.task_tab_by_id.clear()
         self.workspace_tabs.removeTab(index)
+
+    def on_workspace_tab_double_click(self, index: int):
+        if index < 0:
+            return
+
+        widget = self.workspace_tabs.widget(index)
+        if widget is None or widget is self.start_tab:
+            return
+        if widget in self.detached_workspace_tabs:
+            return
+
+        title = self.workspace_tabs.tabText(index)
+        self.workspace_tabs.removeTab(index)
+
+        detached = DetachedTabWindow(widget, title, self)
+        detached.reattach_requested.connect(self.reattach_workspace_tab)
+        detached.show()
+        self.detached_workspace_tabs[widget] = detached
+
+    def reattach_workspace_tab(self, widget: QWidget, title: str):
+        detached = self.detached_workspace_tabs.pop(widget, None)
+        if detached is not None:
+            detached.deleteLater()
+
+        idx = self.workspace_tabs.addTab(widget, title)
+        self.workspace_tabs.setCurrentIndex(idx)
 
     def open_project_in_workspace(self):
         if not self.project:
@@ -320,11 +608,34 @@ class MainWindow(QMainWindow):
             self.workspace_tabs.setCurrentIndex(idx)
 
     def new_project(self):
-        d = QFileDialog.getExistingDirectory(self, "Select project folder")
-        if not d:
+        dlg = NewProjectDialog(self)
+        if dlg.exec() != QDialog.Accepted:
             return
-        self.project_dir = Path(d)
-        self.project = Project(name=self.project_dir.name)
+
+        project_name, base_path = dlg.get_values()
+        if not project_name:
+            QMessageBox.warning(self, "BetonCheck", "Please enter project name.")
+            return
+        if not base_path:
+            QMessageBox.warning(self, "BetonCheck", "Please enter or choose project path.")
+            return
+
+        root_path = Path(base_path).expanduser()
+        self.project_dir = root_path / project_name
+
+        if self.project_dir.exists() and (self.project_dir / "project.json").exists():
+            overwrite = QMessageBox.question(
+                self,
+                "Project exists",
+                f"Project already exists at:\n{self.project_dir}\n\nOpen existing project?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            if overwrite == QMessageBox.Yes:
+                self._open_project_path(self.project_dir)
+            return
+
+        self.project = Project(name=project_name)
         save_project(self.project_dir, self.project)
         self._push_recent_project(self.project_dir)
         self.open_project_in_workspace()
@@ -334,6 +645,14 @@ class MainWindow(QMainWindow):
         if not d:
             return
         self._open_project_path(Path(d))
+
+    def open_example(self):
+        idx = self.workspace_tabs.indexOf(self.start_tab)
+        if idx < 0:
+            self.show_start_tab_action.setChecked(True)
+            idx = self.workspace_tabs.indexOf(self.start_tab)
+        if idx >= 0:
+            self.workspace_tabs.setCurrentIndex(idx)
 
     def _open_project_path(self, project_path: Path):
         self.project_dir = project_path
@@ -460,12 +779,13 @@ class MainWindow(QMainWindow):
         if kind == "task":
             self.open_task(obj_id)
         elif kind == "report":
-            QMessageBox.information(self, "Report", "Use File -> Export report (PDF)...")
+            QMessageBox.information(self, "Report", "Report workflow will be available from the Results group.")
 
     def open_task(self, task_instance_id: str):
         if not self.project or not self.project_ui:
             return
 
+        self._rebuild_task_tab_index()
         ti = next((t for t in self.project.tasks if t.id == task_instance_id), None)
         if not ti:
             return
@@ -483,6 +803,7 @@ class MainWindow(QMainWindow):
             lay.addWidget(QLabel(f"Task '{ti.definition_id}' is not implemented yet."))
 
         idx = self.project_ui.task_tabs.addTab(w, ti.title)
+        self.project_ui.task_tabs.widget(idx).setProperty("task_id", task_instance_id)
         self.task_tab_by_id[task_instance_id] = idx
         self.project_ui.task_tabs.setCurrentIndex(idx)
 
@@ -497,14 +818,21 @@ class MainWindow(QMainWindow):
         if widget:
             widget.deleteLater()
 
-        self.task_tab_by_id = {}
+        self._rebuild_task_tab_index()
+
+    def on_task_tab_moved(self, _from: int, _to: int):
+        self._rebuild_task_tab_index()
+
+    def _rebuild_task_tab_index(self):
+        if not self.project_ui:
+            return
+        remapped: dict[str, int] = {}
         for i in range(1, self.project_ui.task_tabs.count()):
-            title = self.project_ui.task_tabs.tabText(i)
-            if not self.project:
-                continue
-            task = next((t for t in self.project.tasks if t.title == title), None)
-            if task:
-                self.task_tab_by_id[task.id] = i
+            widget = self.project_ui.task_tabs.widget(i)
+            task_id = widget.property("task_id") if widget is not None else None
+            if isinstance(task_id, str) and task_id:
+                remapped[task_id] = i
+        self.task_tab_by_id = remapped
 
     def on_task_tab_changed(self, index: int):
         if index <= 0 or not self.project_ui or not self.project:
