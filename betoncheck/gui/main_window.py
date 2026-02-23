@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup
+from PySide6.QtCore import QEvent, QEasingCurve, QPropertyAnimation, QPoint, QRect, Qt, Signal
+from PySide6.QtGui import QAction, QActionGroup, QCursor, QIcon
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QTabBar,
     QTabWidget,
+    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -46,21 +47,104 @@ class ProjectUi:
     task_stack: QStackedWidget
 
 
-class DetachedTabWindow(QMainWindow):
-    reattach_requested = Signal(QWidget, str)
+class DetachableTabBar(QTabBar):
+    detach_requested = Signal(int, QPoint, QPoint)
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._drag_start_pos = None
+        self._drag_index = -1
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._drag_start_pos = event.pos()
+            self._drag_index = self.tabAt(event.pos())
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if event.buttons() & Qt.LeftButton and self._drag_index >= 0 and self._drag_start_pos is not None:
+            moved = (event.pos() - self._drag_start_pos).manhattanLength()
+            outside_vertical = event.pos().y() < -24 or event.pos().y() > self.height() + 24
+            if moved >= 14 and outside_vertical:
+                idx = self._drag_index
+                tab_rect = self.tabRect(idx)
+                grab_offset = event.pos() - tab_rect.topLeft()
+                global_pos = event.globalPosition().toPoint()
+                self._drag_index = -1
+                self._drag_start_pos = None
+                self.detach_requested.emit(idx, global_pos, grab_offset)
+                return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._drag_start_pos = None
+        self._drag_index = -1
+        super().mouseReleaseEvent(event)
+
+
+class DetachedWorkspaceWindow(QMainWindow):
+    dock_requested = Signal(QWidget, str)
+    close_requested = Signal(QWidget, str)
 
     def __init__(self, content: QWidget, title: str, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._tab_title = title
+        self._dock_in_progress = False
         self.setWindowTitle(f"BetonCheck - {title}")
         self.resize(1100, 700)
-        self.setCentralWidget(content)
+        self._content = content
+
+        host = QWidget()
+        host_layout = QVBoxLayout(host)
+        host_layout.setContentsMargins(8, 8, 8, 8)
+        host_layout.setSpacing(6)
+        host_layout.addWidget(self._content, 1)
+        self.setCentralWidget(host)
+
+        dock_icon = QIcon(str(Path(__file__).resolve().parent / "assets" / "dock_back.svg"))
+        self._dock_btn = QToolButton(self.menuBar())
+        self._dock_btn.setObjectName("dockBackButton")
+        self._dock_btn.setAutoRaise(True)
+        self._dock_btn.setIcon(dock_icon)
+        self._dock_btn.setFixedSize(22, 22)
+        self._dock_btn.setToolTip("Dock back")
+        self._dock_btn.clicked.connect(self.request_dock)
+        self.menuBar().setCornerWidget(self._dock_btn, Qt.TopRightCorner)
+
+    def _take_content(self) -> Optional[QWidget]:
+        if self._content is None:
+            return None
+        c = self._content
+        self._content = None
+        c.setParent(None)
+        return c
+
+    def request_dock(self):
+        content = self._take_content()
+        if content is None:
+            return
+        self._dock_in_progress = True
+        self.dock_requested.emit(content, self._tab_title)
+        self.close()
 
     def closeEvent(self, event):
-        content = self.takeCentralWidget()
+        content = self._take_content()
         if content is not None:
-            self.reattach_requested.emit(content, self._tab_title)
+            if self._dock_in_progress:
+                self.dock_requested.emit(content, self._tab_title)
+            else:
+                self.close_requested.emit(content, self._tab_title)
         event.accept()
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        parent = self.parent()
+        if parent is None or not hasattr(parent, "is_point_over_workspace_tabbar"):
+            return
+        if self._dock_in_progress:
+            return
+        if parent.is_point_over_workspace_tabbar(QCursor.pos()):
+            self.request_dock()
 
 
 class NewProjectDialog(QDialog):
@@ -113,16 +197,32 @@ class MainWindow(QMainWindow):
         self.recent_projects: list[Path] = []
         self.workspace_tabs = QTabWidget()
         self.workspace_tabs.setObjectName("workspaceTabs")
+        workspace_bar = DetachableTabBar(self.workspace_tabs)
+        workspace_bar.detach_requested.connect(self.on_workspace_tab_detach_requested)
+        self.workspace_tabs.setTabBar(workspace_bar)
         self.workspace_tabs.setTabsClosable(True)
         self.workspace_tabs.setMovable(True)
         self.workspace_tabs.tabCloseRequested.connect(self.on_workspace_tab_close)
         self.workspace_tabs.tabBarDoubleClicked.connect(self.on_workspace_tab_double_click)
-        self.new_project_tab_btn = QPushButton("+")
-        self.new_project_tab_btn.setObjectName("newProjectTabButton")
-        self.new_project_tab_btn.setFixedSize(24, 24)
-        self.new_project_tab_btn.setToolTip("New project")
-        self.new_project_tab_btn.clicked.connect(self.new_project)
-        self.workspace_tabs.setCornerWidget(self.new_project_tab_btn, Qt.TopRightCorner)
+        self.new_project_pane_btn = QPushButton("+")
+        self.new_project_pane_btn.setObjectName("panePlusButton")
+        self.new_project_pane_btn.setCursor(Qt.PointingHandCursor)
+        self.new_project_pane_btn.setToolTip("New project")
+        self.new_project_pane_btn.setFixedSize(24, 24)
+        self.new_project_pane_btn.clicked.connect(self.on_new_project_plus_clicked)
+        self.dock_all_btn = QToolButton(self.menuBar())
+        self.dock_all_btn.setObjectName("dockAllButton")
+        self.dock_all_btn.setAutoRaise(True)
+        self.dock_all_btn.setIcon(QIcon(str(Path(__file__).resolve().parent / "assets" / "dock_all.svg")))
+        self.dock_all_btn.setFixedSize(22, 22)
+        self.dock_all_btn.setToolTip("Dock all tabs")
+        self.dock_all_btn.setCursor(Qt.PointingHandCursor)
+        self.dock_all_btn.setVisible(False)
+        self.dock_all_btn.clicked.connect(self.dock_all_tabs)
+        self.menuBar().setCornerWidget(self.dock_all_btn, Qt.TopRightCorner)
+        self.new_project_pane_btn.setParent(self.workspace_tabs.tabBar())
+        self.workspace_tabs.tabBar().installEventFilter(self)
+        self.workspace_tabs.tabBar().tabMoved.connect(lambda *_: self._position_tabbar_buttons())
         self.setCentralWidget(self.workspace_tabs)
 
         self.start_tab = self._build_start_tab()
@@ -131,10 +231,12 @@ class MainWindow(QMainWindow):
         self.project_tab: Optional[QWidget] = None
         self.project_ui: Optional[ProjectUi] = None
         self.task_tab_by_id: dict[str, int] = {}
-        self.detached_workspace_tabs: dict[QWidget, DetachedTabWindow] = {}
+        self.detached_workspace_tabs: dict[QWidget, DetachedWorkspaceWindow] = {}
 
         self._make_actions()
         self._apply_modern_theme()
+        self._position_tabbar_buttons()
+        self._update_dock_all_visibility()
 
     def _apply_modern_theme(self):
         close_icon_path = (Path(__file__).resolve().parent / "assets" / "close_tab.svg").as_posix()
@@ -179,8 +281,8 @@ class MainWindow(QMainWindow):
                 color: #243447;
                 border: 1px solid #dbe2ea;
                 border-bottom: none;
-                padding: 8px 42px 8px 12px;
-                margin-right: 4px;
+                padding: 8px 26px 8px 12px;
+                margin-right: 10px;
                 border-top-left-radius: 6px;
                 border-top-right-radius: 6px;
             }
@@ -197,7 +299,7 @@ class MainWindow(QMainWindow):
                 subcontrol-position: right;
                 width: 12px;
                 height: 12px;
-                right: 14px;
+                right: 4px;
             }
             QTabWidget#workspaceTabs QTabBar::close-button:hover {
                 background: #e2e8f0;
@@ -305,18 +407,93 @@ class MainWindow(QMainWindow):
                 border: 1px dashed #c8d7ea;
                 border-radius: 12px;
             }
-            QPushButton#newProjectTabButton {
-                border-radius: 6px;
-                padding: 0px;
-                min-width: 24px;
-                min-height: 24px;
-                max-width: 24px;
-                max-height: 24px;
+            QPushButton#panePlusButton {
+                background: transparent;
+                border: none;
+                color: #324860;
                 font-size: 18px;
-                font-weight: 500;
+                font-weight: 600;
+                padding: 0px;
+            }
+            QPushButton#panePlusButton:hover {
+                color: #111827;
+                background: transparent;
+                border: none;
+            }
+            QPushButton#panePlusButton:pressed {
+                color: #0f172a;
+                background: transparent;
+                border: none;
+            }
+            QToolButton#dockAllButton, QToolButton#dockBackButton {
+                background: transparent;
+                border: none;
+                padding: 0px;
+            }
+            QToolButton#dockAllButton:hover, QToolButton#dockBackButton:hover {
+                background: #eef3fa;
+                border: 1px solid #d4dbe5;
+                border-radius: 6px;
             }
             """
         self.setStyleSheet(style.replace("__CLOSE_ICON__", close_icon_path))
+
+    def on_new_project_plus_clicked(self):
+        base = self.new_project_pane_btn.geometry()
+        shrink_w = max(2, int(base.width() * 0.08))
+        shrink_h = max(2, int(base.height() * 0.08))
+        small = QRect(
+            base.x() + shrink_w // 2,
+            base.y() + shrink_h // 2,
+            base.width() - shrink_w,
+            base.height() - shrink_h,
+        )
+        self._plus_anim = QPropertyAnimation(self.new_project_pane_btn, b"geometry", self)
+        self._plus_anim.setDuration(120)
+        self._plus_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._plus_anim.setKeyValueAt(0.0, base)
+        self._plus_anim.setKeyValueAt(0.45, small)
+        self._plus_anim.setKeyValueAt(1.0, base)
+        self._plus_anim.finished.connect(self.new_project)
+        self._plus_anim.start()
+
+    def eventFilter(self, obj, event):
+        if obj is self.workspace_tabs.tabBar() and event.type() in (
+            QEvent.Resize,
+            QEvent.Show,
+            QEvent.LayoutRequest,
+        ):
+            self._position_tabbar_buttons()
+        return super().eventFilter(obj, event)
+
+    def _position_tabbar_buttons(self):
+        bar = self.workspace_tabs.tabBar()
+        if bar is None:
+            return
+
+        last_tab_index = self.workspace_tabs.count() - 1
+        if last_tab_index >= 0:
+            last_rect = bar.tabRect(last_tab_index)
+            x = last_rect.right() + 8
+        else:
+            x = 8
+        max_x = max(8, bar.width() - (self.new_project_pane_btn.width() + 12))
+        x = min(x, max_x)
+
+        y = max(0, (bar.height() - self.new_project_pane_btn.height()) // 2)
+        self.new_project_pane_btn.move(x, y)
+        self.new_project_pane_btn.raise_()
+
+    def _update_dock_all_visibility(self):
+        self.dock_all_btn.setVisible(bool(self.detached_workspace_tabs))
+
+    def is_point_over_workspace_tabbar(self, global_pos: QPoint) -> bool:
+        bar = self.workspace_tabs.tabBar()
+        if bar is None or not bar.isVisible():
+            return False
+        top_left = bar.mapToGlobal(QPoint(0, 0))
+        rect = QRect(top_left, bar.size()).adjusted(-8, -8, 8, 12)
+        return rect.contains(global_pos)
 
     def _make_actions(self):
         menubar = self.menuBar()
@@ -551,6 +728,7 @@ class MainWindow(QMainWindow):
             idx = self.workspace_tabs.indexOf(self.start_tab)
             if idx >= 0:
                 self.workspace_tabs.removeTab(idx)
+        self._position_tabbar_buttons()
 
     def on_workspace_tab_close(self, index: int):
         widget = self.workspace_tabs.widget(index)
@@ -563,6 +741,15 @@ class MainWindow(QMainWindow):
             self.project_dir = None
             self.task_tab_by_id.clear()
         self.workspace_tabs.removeTab(index)
+        self._position_tabbar_buttons()
+
+    def on_workspace_tab_detach_requested(self, index: int, global_pos: QPoint, grab_offset: QPoint):
+        if index < 0:
+            return
+        widget = self.workspace_tabs.widget(index)
+        if widget is None or widget is self.start_tab:
+            return
+        self._detach_workspace_tab(index, global_pos=global_pos, grab_offset=grab_offset, continue_move=True)
 
     def on_workspace_tab_double_click(self, index: int):
         if index < 0:
@@ -573,14 +760,36 @@ class MainWindow(QMainWindow):
             return
         if widget in self.detached_workspace_tabs:
             return
+        self._detach_workspace_tab(index)
+
+    def _detach_workspace_tab(
+        self,
+        index: int,
+        global_pos: Optional[QPoint] = None,
+        grab_offset: Optional[QPoint] = None,
+        continue_move: bool = False,
+    ):
+        widget = self.workspace_tabs.widget(index)
+        if widget is None:
+            return
 
         title = self.workspace_tabs.tabText(index)
         self.workspace_tabs.removeTab(index)
 
-        detached = DetachedTabWindow(widget, title, self)
-        detached.reattach_requested.connect(self.reattach_workspace_tab)
+        detached = DetachedWorkspaceWindow(widget, title, self)
+        detached.dock_requested.connect(self.reattach_workspace_tab)
+        detached.close_requested.connect(self.close_detached_workspace_tab)
+        if global_pos is not None:
+            offset = grab_offset if grab_offset is not None else QPoint(24, 12)
+            detached.move(global_pos - offset)
         detached.show()
+        if continue_move:
+            wh = detached.windowHandle()
+            if wh is not None and hasattr(wh, "startSystemMove"):
+                wh.startSystemMove()
         self.detached_workspace_tabs[widget] = detached
+        self._position_tabbar_buttons()
+        self._update_dock_all_visibility()
 
     def reattach_workspace_tab(self, widget: QWidget, title: str):
         detached = self.detached_workspace_tabs.pop(widget, None)
@@ -589,6 +798,33 @@ class MainWindow(QMainWindow):
 
         idx = self.workspace_tabs.addTab(widget, title)
         self.workspace_tabs.setCurrentIndex(idx)
+        self._position_tabbar_buttons()
+        self._update_dock_all_visibility()
+
+    def close_detached_workspace_tab(self, widget: QWidget, _title: str):
+        detached = self.detached_workspace_tabs.pop(widget, None)
+        if detached is not None:
+            detached.deleteLater()
+
+        if widget is self.project_tab:
+            self.project_tab = None
+            self.project_ui = None
+            self.project = None
+            self.project_dir = None
+            self.task_tab_by_id.clear()
+        widget.deleteLater()
+        self._position_tabbar_buttons()
+        self._update_dock_all_visibility()
+
+    def dock_all_tabs(self):
+        entries = list(self.detached_workspace_tabs.items())
+        for widget, window in entries:
+            idx = self.workspace_tabs.addTab(widget, window._tab_title)
+            self.workspace_tabs.setCurrentIndex(idx)
+            window.deleteLater()
+            self.detached_workspace_tabs.pop(widget, None)
+        self._position_tabbar_buttons()
+        self._update_dock_all_visibility()
 
     def open_project_in_workspace(self):
         if not self.project:
@@ -606,6 +842,7 @@ class MainWindow(QMainWindow):
         idx = self.workspace_tabs.indexOf(self.project_tab)
         if idx >= 0:
             self.workspace_tabs.setCurrentIndex(idx)
+        self._position_tabbar_buttons()
 
     def new_project(self):
         dlg = NewProjectDialog(self)
@@ -873,6 +1110,3 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "BetonCheck", "Report created.")
         except Exception as ex:
             QMessageBox.critical(self, "Error", f"Report export failed: {ex}")
-
-
-
