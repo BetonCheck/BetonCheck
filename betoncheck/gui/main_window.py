@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+import re
 from typing import Optional
 
 from PySide6.QtCore import QEvent, QEasingCurve, QPropertyAnimation, QPoint, QRect, Qt, Signal
@@ -47,6 +48,14 @@ class ProjectUi:
     task_stack: QStackedWidget
 
 
+@dataclass
+class WorkspaceProject:
+    project_dir: Path
+    project: Project
+    ui: ProjectUi
+    task_tab_by_id: dict[str, int] = field(default_factory=dict)
+
+
 class DetachableTabBar(QTabBar):
     detach_requested = Signal(int, QPoint, QPoint)
 
@@ -57,6 +66,11 @@ class DetachableTabBar(QTabBar):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
+            if self.count() <= 1:
+                self._drag_start_pos = None
+                self._drag_index = -1
+                super().mousePressEvent(event)
+                return
             self._drag_start_pos = event.pos()
             self._drag_index = self.tabAt(event.pos())
         super().mousePressEvent(event)
@@ -73,6 +87,10 @@ class DetachableTabBar(QTabBar):
                 self._drag_index = -1
                 self._drag_start_pos = None
                 self.detach_requested.emit(idx, global_pos, grab_offset)
+                return
+            # Keep tab drag constrained to existing bar width.
+            # This blocks drifting into empty left/right space.
+            if event.pos().x() < 0 or event.pos().x() > self.width():
                 return
         super().mouseMoveEvent(event)
 
@@ -191,10 +209,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("BetonCheck")
         self.resize(1260, 760)
 
-        self.project_dir: Optional[Path] = None
-        self.project: Optional[Project] = None
-
         self.recent_projects: list[Path] = []
+        self.default_project_root: Optional[Path] = None
+        self.workspace_projects: dict[QWidget, WorkspaceProject] = {}
         self.workspace_tabs = QTabWidget()
         self.workspace_tabs.setObjectName("workspaceTabs")
         workspace_bar = DetachableTabBar(self.workspace_tabs)
@@ -220,7 +237,10 @@ class MainWindow(QMainWindow):
         self.dock_all_btn.setVisible(False)
         self.dock_all_btn.clicked.connect(self.dock_all_tabs)
         self.menuBar().setCornerWidget(self.dock_all_btn, Qt.TopRightCorner)
-        self.new_project_pane_btn.setParent(self.workspace_tabs.tabBar())
+        self._tab_rename_editor: Optional[QLineEdit] = None
+        self._tab_rename_index: int = -1
+        self._tab_rename_old_name: str = ""
+        self.new_project_pane_btn.setParent(self.workspace_tabs)
         self.workspace_tabs.tabBar().installEventFilter(self)
         self.workspace_tabs.tabBar().tabMoved.connect(lambda *_: self._position_tabbar_buttons())
         self.setCentralWidget(self.workspace_tabs)
@@ -228,15 +248,13 @@ class MainWindow(QMainWindow):
         self.start_tab = self._build_start_tab()
         self.workspace_tabs.addTab(self.start_tab, "Start")
 
-        self.project_tab: Optional[QWidget] = None
-        self.project_ui: Optional[ProjectUi] = None
-        self.task_tab_by_id: dict[str, int] = {}
         self.detached_workspace_tabs: dict[QWidget, DetachedWorkspaceWindow] = {}
 
         self._make_actions()
         self._apply_modern_theme()
         self._position_tabbar_buttons()
         self._update_dock_all_visibility()
+        self._update_workspace_tab_mobility()
 
     def _apply_modern_theme(self):
         close_icon_path = (Path(__file__).resolve().parent / "assets" / "close_tab.svg").as_posix()
@@ -271,18 +289,24 @@ class MainWindow(QMainWindow):
                 background: #e9eff8;
             }
             QTabWidget#workspaceTabs::pane {
-                border: 1px solid #dbe2ea;
+                border-left: 1px solid #dbe2ea;
+                border-right: 1px solid #dbe2ea;
+                border-bottom: 1px solid #dbe2ea;
+                border-top: none;
                 border-radius: 0px;
                 background: #ffffff;
-                top: -1px;
+                top: 0px;
+            }
+            QTabWidget#workspaceTabs QTabBar {
+                qproperty-drawBase: 0;
+                border: none;
             }
             QTabWidget#workspaceTabs QTabBar::tab {
                 background: #e7ecf3;
                 color: #243447;
                 border: 1px solid #dbe2ea;
                 border-bottom: none;
-                padding: 8px 26px 8px 12px;
-                margin-right: 10px;
+                padding: 8px 40px 8px 12px;
                 border-top-left-radius: 6px;
                 border-top-right-radius: 6px;
             }
@@ -299,7 +323,7 @@ class MainWindow(QMainWindow):
                 subcontrol-position: right;
                 width: 12px;
                 height: 12px;
-                right: 4px;
+                margin-right: 5px;
             }
             QTabWidget#workspaceTabs QTabBar::close-button:hover {
                 background: #e2e8f0;
@@ -458,6 +482,9 @@ class MainWindow(QMainWindow):
         self._plus_anim.start()
 
     def eventFilter(self, obj, event):
+        if obj is self._tab_rename_editor and event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape:
+            self._cancel_workspace_tab_rename()
+            return True
         if obj is self.workspace_tabs.tabBar() and event.type() in (
             QEvent.Resize,
             QEvent.Show,
@@ -465,6 +492,100 @@ class MainWindow(QMainWindow):
         ):
             self._position_tabbar_buttons()
         return super().eventFilter(obj, event)
+
+    def _begin_workspace_tab_inline_rename(self, index: int):
+        if index < 0:
+            return
+        widget = self.workspace_tabs.widget(index)
+        if widget is None or widget is self.start_tab:
+            return
+        ws = self._workspace_for_tab(widget)
+        if not ws:
+            return
+
+        self._end_workspace_tab_rename_editor()
+
+        bar = self.workspace_tabs.tabBar()
+        rect = bar.tabRect(index).adjusted(6, 2, -22, -2)
+        editor = QLineEdit(ws.project.name, bar)
+        editor.setObjectName("inlineTabRename")
+        editor.setGeometry(rect)
+        editor.selectAll()
+        editor.installEventFilter(self)
+        editor.editingFinished.connect(self._commit_workspace_tab_rename)
+        editor.show()
+        editor.setFocus(Qt.MouseFocusReason)
+
+        self._tab_rename_editor = editor
+        self._tab_rename_index = index
+        self._tab_rename_old_name = ws.project.name
+
+    def _end_workspace_tab_rename_editor(self):
+        if self._tab_rename_editor is not None:
+            self._tab_rename_editor.removeEventFilter(self)
+            self._tab_rename_editor.deleteLater()
+        self._tab_rename_editor = None
+        self._tab_rename_index = -1
+        self._tab_rename_old_name = ""
+
+    def _cancel_workspace_tab_rename(self):
+        self._end_workspace_tab_rename_editor()
+
+    def _commit_workspace_tab_rename(self):
+        editor = self._tab_rename_editor
+        idx = self._tab_rename_index
+        old_name = self._tab_rename_old_name
+        if editor is None or idx < 0:
+            self._end_workspace_tab_rename_editor()
+            return
+
+        new_name = (editor.text() or "").strip()
+        self._end_workspace_tab_rename_editor()
+
+        if not new_name:
+            return
+
+        widget = self.workspace_tabs.widget(idx)
+        ws = self._workspace_for_tab(widget)
+        if not ws:
+            return
+        if new_name == old_name:
+            return
+
+        old_dir = ws.project_dir
+        new_dir = old_dir.parent / new_name
+
+        if old_dir.name != new_name:
+            if new_dir.exists():
+                QMessageBox.warning(
+                    self,
+                    "Rename failed",
+                    f"Folder already exists:\n{new_dir}",
+                )
+                return
+            try:
+                old_dir.rename(new_dir)
+            except Exception as ex:
+                QMessageBox.critical(
+                    self,
+                    "Rename failed",
+                    f"Cannot rename project folder:\n{old_dir}\n\nto\n{new_dir}\n\n{ex}",
+                )
+                return
+            ws.project_dir = new_dir
+            old_resolved = old_dir.resolve()
+            new_resolved = new_dir.resolve()
+            self.recent_projects = [
+                new_resolved if p.resolve() == old_resolved else p for p in self.recent_projects
+            ]
+            self.refresh_recent_list()
+
+        ws.project.name = new_name
+        self.workspace_tabs.setTabText(idx, new_name)
+        try:
+            save_project(ws.project_dir, ws.project)
+        except Exception as ex:
+            QMessageBox.warning(self, "BetonCheck", f"Project renamed but save failed: {ex}")
 
     def _position_tabbar_buttons(self):
         bar = self.workspace_tabs.tabBar()
@@ -474,18 +595,51 @@ class MainWindow(QMainWindow):
         last_tab_index = self.workspace_tabs.count() - 1
         if last_tab_index >= 0:
             last_rect = bar.tabRect(last_tab_index)
-            x = last_rect.right() + 8
+            x = bar.x() + last_rect.right() + 6
         else:
-            x = 8
-        max_x = max(8, bar.width() - (self.new_project_pane_btn.width() + 12))
+            x = bar.x() + 8
+        max_x = max(bar.x() + 8, self.workspace_tabs.width() - (self.new_project_pane_btn.width() + 8))
         x = min(x, max_x)
 
-        y = max(0, (bar.height() - self.new_project_pane_btn.height()) // 2)
+        y = bar.y() + max(0, (bar.height() - self.new_project_pane_btn.height()) // 2)
         self.new_project_pane_btn.move(x, y)
         self.new_project_pane_btn.raise_()
 
     def _update_dock_all_visibility(self):
         self.dock_all_btn.setVisible(bool(self.detached_workspace_tabs))
+
+    def _update_workspace_tab_mobility(self):
+        movable_count = self.workspace_tabs.count()
+        self.workspace_tabs.setMovable(movable_count > 1)
+
+    def _update_task_tab_mobility(self, ws: Optional[WorkspaceProject]):
+        if not ws:
+            return
+        # Keep drag disabled until there is more than one visible tab.
+        ws.ui.task_tabs.setMovable(ws.ui.task_tabs.count() > 1)
+
+    def _workspace_for_tab(self, tab_widget: QWidget | None) -> Optional[WorkspaceProject]:
+        if tab_widget is None:
+            return None
+        return self.workspace_projects.get(tab_widget)
+
+    def _current_workspace(self) -> Optional[WorkspaceProject]:
+        idx = self.workspace_tabs.currentIndex()
+        if idx < 0:
+            return None
+        return self._workspace_for_tab(self.workspace_tabs.widget(idx))
+
+    def _workspace_for_tree(self, tree: QTreeWidget) -> Optional[WorkspaceProject]:
+        for ws in self.workspace_projects.values():
+            if ws.ui.tree is tree:
+                return ws
+        return None
+
+    def _workspace_for_task_tabs(self, task_tabs: QTabWidget) -> Optional[WorkspaceProject]:
+        for ws in self.workspace_projects.values():
+            if ws.ui.task_tabs is task_tabs:
+                return ws
+        return None
 
     def is_point_over_workspace_tabbar(self, global_pos: QPoint) -> bool:
         bar = self.workspace_tabs.tabBar()
@@ -585,6 +739,10 @@ class MainWindow(QMainWindow):
         self.show_start_tab_action.toggled.connect(self.toggle_start_tab)
         display_menu.addAction(self.show_start_tab_action)
 
+        project_path_action = QAction("Project path...", self)
+        project_path_action.triggered.connect(self.set_default_project_root)
+        menu.addAction(project_path_action)
+
         publish_action = QAction("Publish path...", self)
         publish_action.triggered.connect(lambda: QMessageBox.information(self, "BetonCheck", "Publish settings will be added here."))
         menu.addAction(publish_action)
@@ -592,6 +750,32 @@ class MainWindow(QMainWindow):
         profile_action = QAction("Profile", self)
         profile_action.triggered.connect(lambda: QMessageBox.information(self, "BetonCheck", "Profile settings will be added here."))
         menu.addAction(profile_action)
+
+    def set_default_project_root(self):
+        d = QFileDialog.getExistingDirectory(self, "Set default project path")
+        if not d:
+            return
+        self.default_project_root = Path(d).expanduser().resolve()
+        QMessageBox.information(
+            self,
+            "BetonCheck",
+            f"Default project path set to:\n{self.default_project_root}\n\nNew project will auto-create as N_project.",
+        )
+
+    def _next_auto_project_name(self, root: Path) -> str:
+        used: set[int] = set()
+        rx = re.compile(r"^(\d+)_project$")
+        if root.exists():
+            for child in root.iterdir():
+                if not child.is_dir():
+                    continue
+                m = rx.match(child.name)
+                if m:
+                    used.add(int(m.group(1)))
+        n = 1
+        while n in used:
+            n += 1
+        return f"{n}_project"
 
     def _build_start_tab(self) -> QWidget:
         page = QWidget()
@@ -729,21 +913,20 @@ class MainWindow(QMainWindow):
             if idx >= 0:
                 self.workspace_tabs.removeTab(idx)
         self._position_tabbar_buttons()
+        self._update_workspace_tab_mobility()
 
     def on_workspace_tab_close(self, index: int):
         widget = self.workspace_tabs.widget(index)
         if widget is self.start_tab:
             self.show_start_tab_action.setChecked(False)
-        if widget is self.project_tab:
-            self.project_tab = None
-            self.project_ui = None
-            self.project = None
-            self.project_dir = None
-            self.task_tab_by_id.clear()
+        self.workspace_projects.pop(widget, None)
         self.workspace_tabs.removeTab(index)
         self._position_tabbar_buttons()
+        self._update_workspace_tab_mobility()
 
     def on_workspace_tab_detach_requested(self, index: int, global_pos: QPoint, grab_offset: QPoint):
+        if self.workspace_tabs.count() <= 1:
+            return
         if index < 0:
             return
         widget = self.workspace_tabs.widget(index)
@@ -752,15 +935,7 @@ class MainWindow(QMainWindow):
         self._detach_workspace_tab(index, global_pos=global_pos, grab_offset=grab_offset, continue_move=True)
 
     def on_workspace_tab_double_click(self, index: int):
-        if index < 0:
-            return
-
-        widget = self.workspace_tabs.widget(index)
-        if widget is None or widget is self.start_tab:
-            return
-        if widget in self.detached_workspace_tabs:
-            return
-        self._detach_workspace_tab(index)
+        self._begin_workspace_tab_inline_rename(index)
 
     def _detach_workspace_tab(
         self,
@@ -770,7 +945,7 @@ class MainWindow(QMainWindow):
         continue_move: bool = False,
     ):
         widget = self.workspace_tabs.widget(index)
-        if widget is None:
+        if widget is None or widget is self.start_tab:
             return
 
         title = self.workspace_tabs.tabText(index)
@@ -790,6 +965,7 @@ class MainWindow(QMainWindow):
         self.detached_workspace_tabs[widget] = detached
         self._position_tabbar_buttons()
         self._update_dock_all_visibility()
+        self._update_workspace_tab_mobility()
 
     def reattach_workspace_tab(self, widget: QWidget, title: str):
         detached = self.detached_workspace_tabs.pop(widget, None)
@@ -800,21 +976,18 @@ class MainWindow(QMainWindow):
         self.workspace_tabs.setCurrentIndex(idx)
         self._position_tabbar_buttons()
         self._update_dock_all_visibility()
+        self._update_workspace_tab_mobility()
 
     def close_detached_workspace_tab(self, widget: QWidget, _title: str):
         detached = self.detached_workspace_tabs.pop(widget, None)
         if detached is not None:
             detached.deleteLater()
 
-        if widget is self.project_tab:
-            self.project_tab = None
-            self.project_ui = None
-            self.project = None
-            self.project_dir = None
-            self.task_tab_by_id.clear()
+        self.workspace_projects.pop(widget, None)
         widget.deleteLater()
         self._position_tabbar_buttons()
         self._update_dock_all_visibility()
+        self._update_workspace_tab_mobility()
 
     def dock_all_tabs(self):
         entries = list(self.detached_workspace_tabs.items())
@@ -825,26 +998,51 @@ class MainWindow(QMainWindow):
             self.detached_workspace_tabs.pop(widget, None)
         self._position_tabbar_buttons()
         self._update_dock_all_visibility()
+        self._update_workspace_tab_mobility()
 
-    def open_project_in_workspace(self):
-        if not self.project:
+    def _find_open_project_tab_by_dir(self, project_dir: Path) -> Optional[QWidget]:
+        norm = project_dir.resolve()
+        for tab, ws in self.workspace_projects.items():
+            if ws.project_dir.resolve() == norm:
+                return tab
+        return None
+
+    def open_project_in_workspace(self, project_dir: Path, project: Project):
+        existing_tab = self._find_open_project_tab_by_dir(project_dir)
+        if existing_tab is not None:
+            idx = self.workspace_tabs.indexOf(existing_tab)
+            if idx >= 0:
+                self.workspace_tabs.setCurrentIndex(idx)
             return
 
-        if not self.project_tab or not self.project_ui:
-            self.project_tab, self.project_ui = self._create_project_tab()
-            self.workspace_tabs.addTab(self.project_tab, self.project.name)
-        else:
-            idx = self.workspace_tabs.indexOf(self.project_tab)
-            if idx >= 0:
-                self.workspace_tabs.setTabText(idx, self.project.name)
+        tab, ui = self._create_project_tab()
+        ws = WorkspaceProject(project_dir=project_dir, project=project, ui=ui)
+        self.workspace_projects[tab] = ws
+        idx = self.workspace_tabs.addTab(tab, project.name)
+        self.workspace_tabs.setCurrentIndex(idx)
 
-        self.refresh_tree()
-        idx = self.workspace_tabs.indexOf(self.project_tab)
-        if idx >= 0:
-            self.workspace_tabs.setCurrentIndex(idx)
+        self.refresh_tree(ws)
         self._position_tabbar_buttons()
+        self._update_workspace_tab_mobility()
+        self._update_task_tab_mobility(ws)
 
     def new_project(self):
+        if self.default_project_root is not None:
+            root = self.default_project_root
+            try:
+                root.mkdir(parents=True, exist_ok=True)
+            except Exception as ex:
+                QMessageBox.critical(self, "BetonCheck", f"Cannot create/access default project path:\n{root}\n\n{ex}")
+                return
+
+            project_name = self._next_auto_project_name(root)
+            project_dir = root / project_name
+            project = Project(name=project_name)
+            save_project(project_dir, project)
+            self._push_recent_project(project_dir)
+            self.open_project_in_workspace(project_dir, project)
+            return
+
         dlg = NewProjectDialog(self)
         if dlg.exec() != QDialog.Accepted:
             return
@@ -858,24 +1056,24 @@ class MainWindow(QMainWindow):
             return
 
         root_path = Path(base_path).expanduser()
-        self.project_dir = root_path / project_name
+        project_dir = root_path / project_name
 
-        if self.project_dir.exists() and (self.project_dir / "project.json").exists():
+        if project_dir.exists() and (project_dir / "project.json").exists():
             overwrite = QMessageBox.question(
                 self,
                 "Project exists",
-                f"Project already exists at:\n{self.project_dir}\n\nOpen existing project?",
+                f"Project already exists at:\n{project_dir}\n\nOpen existing project?",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.Yes,
             )
             if overwrite == QMessageBox.Yes:
-                self._open_project_path(self.project_dir)
+                self._open_project_path(project_dir)
             return
 
-        self.project = Project(name=project_name)
-        save_project(self.project_dir, self.project)
-        self._push_recent_project(self.project_dir)
-        self.open_project_in_workspace()
+        project = Project(name=project_name)
+        save_project(project_dir, project)
+        self._push_recent_project(project_dir)
+        self.open_project_in_workspace(project_dir, project)
 
     def open_project(self):
         d = QFileDialog.getExistingDirectory(self, "Open project folder")
@@ -892,15 +1090,14 @@ class MainWindow(QMainWindow):
             self.workspace_tabs.setCurrentIndex(idx)
 
     def _open_project_path(self, project_path: Path):
-        self.project_dir = project_path
         try:
-            self.project = load_project(self.project_dir)
+            project = load_project(project_path)
         except Exception as ex:
             QMessageBox.critical(self, "Error", f"Cannot open project: {ex}")
             return
 
         self._push_recent_project(project_path)
-        self.open_project_in_workspace()
+        self.open_project_in_workspace(project_path, project)
 
     def _push_recent_project(self, p: Path):
         p = p.resolve()
@@ -929,12 +1126,14 @@ class MainWindow(QMainWindow):
         self._open_project_path(p)
 
     def save(self):
-        if not self.project_dir or not self.project:
+        ws = self._current_workspace()
+        if not ws:
             return
-        save_project(self.project_dir, self.project)
+        save_project(ws.project_dir, ws.project)
 
     def save_as(self):
-        if not self.project:
+        ws = self._current_workspace()
+        if not ws:
             QMessageBox.information(self, "BetonCheck", "Open a project first.")
             return
 
@@ -942,14 +1141,19 @@ class MainWindow(QMainWindow):
         if not d:
             return
 
-        self.project_dir = Path(d)
-        self.project.name = self.project_dir.name
-        self.save()
-        self._push_recent_project(self.project_dir)
-        self.open_project_in_workspace()
+        ws.project_dir = Path(d)
+        ws.project.name = ws.project_dir.name
+        save_project(ws.project_dir, ws.project)
+        self._push_recent_project(ws.project_dir)
+        tab = next((t for t, v in self.workspace_projects.items() if v is ws), None)
+        if tab is not None:
+            idx = self.workspace_tabs.indexOf(tab)
+            if idx >= 0:
+                self.workspace_tabs.setTabText(idx, ws.project.name)
 
     def add_task(self):
-        if not self.project:
+        ws = self._current_workspace()
+        if not ws:
             QMessageBox.information(self, "BetonCheck", "Open or create a project first.")
             return
 
@@ -965,15 +1169,12 @@ class MainWindow(QMainWindow):
         e.chosen_reinf = task_def.default_chosen_reinf()
         t.elements.append(e)
 
-        self.project.tasks.append(t)
-        self.save()
-        self.refresh_tree()
+        ws.project.tasks.append(t)
+        save_project(ws.project_dir, ws.project)
+        self.refresh_tree(ws)
 
-    def refresh_tree(self):
-        if not self.project or not self.project_ui:
-            return
-
-        tree = self.project_ui.tree
+    def refresh_tree(self, ws: WorkspaceProject):
+        tree = ws.ui.tree
         tree.clear()
 
         system = QTreeWidgetItem(["System"])
@@ -989,7 +1190,7 @@ class MainWindow(QMainWindow):
         slab_design.setData(0, Qt.UserRole, ("group", "slab_design"))
         tree.addTopLevelItem(slab_design)
 
-        for ti in self.project.tasks:
+        for ti in ws.project.tasks:
             t_item = QTreeWidgetItem([ti.title])
             t_item.setData(0, Qt.UserRole, ("task", ti.id))
             slab_design.addChild(t_item)
@@ -1005,31 +1206,32 @@ class MainWindow(QMainWindow):
         tree.setCurrentItem(system.child(0))
 
     def on_tree_select(self):
-        if not self.project_ui:
+        tree = self.sender()
+        if not isinstance(tree, QTreeWidget):
+            return
+        ws = self._workspace_for_tree(tree)
+        if not ws:
             return
 
-        items = self.project_ui.tree.selectedItems()
+        items = ws.ui.tree.selectedItems()
         if not items:
             return
 
         kind, obj_id = items[0].data(0, Qt.UserRole) or (None, None)
         if kind == "task":
-            self.open_task(obj_id)
+            self.open_task(obj_id, ws)
         elif kind == "report":
             QMessageBox.information(self, "Report", "Report workflow will be available from the Results group.")
 
-    def open_task(self, task_instance_id: str):
-        if not self.project or not self.project_ui:
-            return
-
-        self._rebuild_task_tab_index()
-        ti = next((t for t in self.project.tasks if t.id == task_instance_id), None)
+    def open_task(self, task_instance_id: str, ws: WorkspaceProject):
+        self._rebuild_task_tab_index(ws)
+        ti = next((t for t in ws.project.tasks if t.id == task_instance_id), None)
         if not ti:
             return
 
-        existing_tab_index = self.task_tab_by_id.get(task_instance_id)
-        if existing_tab_index is not None and existing_tab_index < self.project_ui.task_tabs.count():
-            self.project_ui.task_tabs.setCurrentIndex(existing_tab_index)
+        existing_tab_index = ws.task_tab_by_id.get(task_instance_id)
+        if existing_tab_index is not None and existing_tab_index < ws.ui.task_tabs.count():
+            ws.ui.task_tabs.setCurrentIndex(existing_tab_index)
             return
 
         if ti.definition_id == "shear_slab":
@@ -1039,74 +1241,91 @@ class MainWindow(QMainWindow):
             lay = QVBoxLayout(w)
             lay.addWidget(QLabel(f"Task '{ti.definition_id}' is not implemented yet."))
 
-        idx = self.project_ui.task_tabs.addTab(w, ti.title)
-        self.project_ui.task_tabs.widget(idx).setProperty("task_id", task_instance_id)
-        self.task_tab_by_id[task_instance_id] = idx
-        self.project_ui.task_tabs.setCurrentIndex(idx)
+        idx = ws.ui.task_tabs.addTab(w, ti.title)
+        ws.ui.task_tabs.widget(idx).setProperty("task_id", task_instance_id)
+        ws.task_tab_by_id[task_instance_id] = idx
+        ws.ui.task_tabs.setCurrentIndex(idx)
+        self._update_task_tab_mobility(ws)
 
     def on_task_tab_close(self, index: int):
-        if not self.project_ui:
+        task_tabs = self.sender()
+        if not isinstance(task_tabs, QTabWidget):
+            return
+        ws = self._workspace_for_task_tabs(task_tabs)
+        if not ws:
             return
         if index == 0:
             return
 
-        widget = self.project_ui.task_tabs.widget(index)
-        self.project_ui.task_tabs.removeTab(index)
+        widget = ws.ui.task_tabs.widget(index)
+        ws.ui.task_tabs.removeTab(index)
         if widget:
             widget.deleteLater()
 
-        self._rebuild_task_tab_index()
+        self._rebuild_task_tab_index(ws)
+        self._update_task_tab_mobility(ws)
 
     def on_task_tab_moved(self, _from: int, _to: int):
-        self._rebuild_task_tab_index()
-
-    def _rebuild_task_tab_index(self):
-        if not self.project_ui:
+        task_tabs = self.sender()
+        if not isinstance(task_tabs, QTabBar):
             return
+        parent_tabs = task_tabs.parent()
+        if not isinstance(parent_tabs, QTabWidget):
+            return
+        ws = self._workspace_for_task_tabs(parent_tabs)
+        if ws:
+            self._rebuild_task_tab_index(ws)
+
+    def _rebuild_task_tab_index(self, ws: WorkspaceProject):
         remapped: dict[str, int] = {}
-        for i in range(1, self.project_ui.task_tabs.count()):
-            widget = self.project_ui.task_tabs.widget(i)
+        for i in range(1, ws.ui.task_tabs.count()):
+            widget = ws.ui.task_tabs.widget(i)
             task_id = widget.property("task_id") if widget is not None else None
             if isinstance(task_id, str) and task_id:
                 remapped[task_id] = i
-        self.task_tab_by_id = remapped
+        ws.task_tab_by_id = remapped
 
     def on_task_tab_changed(self, index: int):
-        if index <= 0 or not self.project_ui or not self.project:
+        task_tabs = self.sender()
+        if not isinstance(task_tabs, QTabWidget):
             return
-        title = self.project_ui.task_tabs.tabText(index)
-        matches = [t for t in self.project.tasks if t.title == title]
+        ws = self._workspace_for_task_tabs(task_tabs)
+        if index <= 0 or not ws:
+            return
+        title = ws.ui.task_tabs.tabText(index)
+        matches = [t for t in ws.project.tasks if t.title == title]
         if not matches:
             return
         target = matches[0]
 
-        root = self.project_ui.tree.invisibleRootItem()
+        root = ws.ui.tree.invisibleRootItem()
         for i in range(root.childCount()):
             group = root.child(i)
             for j in range(group.childCount()):
                 child = group.child(j)
                 kind, obj_id = child.data(0, Qt.UserRole) or (None, None)
                 if kind == "task" and obj_id == target.id:
-                    self.project_ui.tree.setCurrentItem(child)
+                    ws.ui.tree.setCurrentItem(child)
                     return
 
     def export_report(self):
-        if not self.project_dir or not self.project:
+        ws = self._current_workspace()
+        if not ws:
             QMessageBox.information(self, "BetonCheck", "Open a project first.")
             return
 
         out, _ = QFileDialog.getSaveFileName(
             self,
             "Save PDF report",
-            str(self.project_dir / "report.pdf"),
+            str(ws.project_dir / "report.pdf"),
             "PDF (*.pdf)",
         )
         if not out:
             return
 
-        self.save()
+        save_project(ws.project_dir, ws.project)
         try:
-            build_project_report_pdf(Path(out), self.project.to_dict())
+            build_project_report_pdf(Path(out), ws.project.to_dict())
             QMessageBox.information(self, "BetonCheck", "Report created.")
         except Exception as ex:
             QMessageBox.critical(self, "Error", f"Report export failed: {ex}")
