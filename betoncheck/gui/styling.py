@@ -8,7 +8,7 @@ THEME_STYLES: dict[str, str] = {
                 color: #dbdbdb;
             }
             QMainWindow {
-                background: #212A33;
+                background: #151b21;
                 color: #dbdbdb;
             }
             QLabel {
@@ -16,10 +16,10 @@ THEME_STYLES: dict[str, str] = {
                 background: transparent;
             }
             QWidget#topMenuContainer {
-                background: #212A33;
+                background: #283340;
             }
             QWidget#customTitleBar {
-                background: #212A33;
+                background: #283340;
                 border-bottom: 1px solid #3b3b3b;
             }
             QLabel#customTitleLabel {
@@ -58,18 +58,21 @@ THEME_STYLES: dict[str, str] = {
                 border-color: transparent;
             }
             QMenuBar#appMenuBar {
-                background: #212A33;
+                background: #283340;
                 border-bottom: 1px solid #3b3b3b;
                 padding: 4px 8px;
             }
             QMenuBar#appMenuBar::item {
                 padding: 6px 10px;
-                border-radius: 8px;
+                border-top-left-radius: 4px;
+                border-top-right-radius: 4px;
+                border-bottom-left-radius: 0px;
+                border-bottom-right-radius: 0px;
                 background: transparent;
                 color: #dbdbdb;
             }
             QMenuBar#appMenuBar::item:selected {
-                background: #757575;
+                background: #636363;
                 color: #ffffff;
             }
             QMenu {
@@ -81,10 +84,10 @@ THEME_STYLES: dict[str, str] = {
             }
             QMenu::item {
                 padding: 7px 22px 7px 12px;
-                border-radius: 6px;
+                border-radius: 0px;
             }
             QMenu::item:selected {
-                background: #757575;
+                background: #636363;
             }
             QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {
                 background: #111b27;
@@ -110,7 +113,7 @@ THEME_STYLES: dict[str, str] = {
                 border-bottom: 1px solid #2b3a4d;
                 border-top: none;
                 border-radius: 0px;
-                background: #0f1720;
+                background: #283340;
                 top: 0px;
             }
             QTabWidget#workspaceTabs QTabBar {
@@ -285,14 +288,14 @@ THEME_STYLES: dict[str, str] = {
             """,
     "light": """
             QMainWindow {
-                background: #aaaaaa;
+                background:  #d4d4d4;
                 color: #000000;
             }
             QWidget#topMenuContainer {
-                background: #aaaaaa;
+                background: #e3e3e3;
             }
             QWidget#customTitleBar {
-                background: #aaaaaa;
+                background: #e3e3e3;
                 border-bottom: 1px solid #8f8f8f;
             }
             QLabel#customTitleLabel {
@@ -311,12 +314,12 @@ THEME_STYLES: dict[str, str] = {
                 padding: 0px;
             }
             QToolButton#titleBarControl:hover {
-                background: #e5e5e5;
+                background: #c9c9c9;
                 color: #1a1a1a;
                 border-color: transparent;
             }
             QToolButton#titleBarControl:pressed {
-                background: #d5d5d5;
+                background: #ababab;
                 color: #000000;
                 border-color: transparent;
             }
@@ -331,18 +334,21 @@ THEME_STYLES: dict[str, str] = {
                 border-color: transparent;
             }
             QMenuBar#appMenuBar {
-                background: #aaaaaa;
-                border-bottom: 1px solid #8f8f8f;
+                background: #e3e3e3;
+                border-bottom: 1px solid #999999;
                 padding: 4px 8px;
             }
             QMenuBar#appMenuBar::item {
                 padding: 6px 10px;
-                border-radius: 8px;
+                border-top-left-radius: 4px;
+                border-top-right-radius: 4px;
+                border-bottom-left-radius: 0px;
+                border-bottom-right-radius: 0px;
                 background: transparent;
                 color: #000000;
             }
             QMenuBar#appMenuBar::item:selected {
-                background: #858585;
+                background: #c7c7c7;
                 color: #000000;
             }
             QMenu {
@@ -354,7 +360,7 @@ THEME_STYLES: dict[str, str] = {
             }
             QMenu::item {
                 padding: 7px 22px 7px 12px;
-                border-radius: 6px;
+                border-radius: 0px;
             }
             QMenu::item:selected {
                 background: #e7ebf0;
@@ -365,7 +371,7 @@ THEME_STYLES: dict[str, str] = {
                 border-bottom: 1px solid #dbe2ea;
                 border-top: none;
                 border-radius: 0px;
-                background: #ffffff;
+                background: #e3e3e3;
                 top: 0px;
             }
             QTabWidget#workspaceTabs QTabBar {
@@ -382,7 +388,7 @@ THEME_STYLES: dict[str, str] = {
                 border-top-right-radius: 6px;
             }
             QTabWidget#workspaceTabs QTabBar::tab:selected {
-                background: #ffffff;
+                background: #e3e3e3;
                 color: #0f172a;
             }
             QTabWidget#workspaceTabs QTabBar::tab:hover {
@@ -532,4 +538,3 @@ THEME_STYLES: dict[str, str] = {
             }
             """,
 }
-

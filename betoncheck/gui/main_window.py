@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from typing import Optional
 
-from PySide6.QtCore import QEvent, QEasingCurve, QPropertyAnimation, QPoint, QRect, QSize, Qt, Signal, QTimer
+from PySide6.QtCore import QEvent, QEasingCurve, QPropertyAnimation, QPoint, QPointF, QRect, QSize, Qt, Signal, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QCursor, QGuiApplication, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
@@ -95,8 +95,17 @@ class TitleBarControlButton(QToolButton):
             return
 
         if self._kind == "close":
-            p.drawLine(cx - half, cy - half, cx + half, cy + half)
-            p.drawLine(cx - half, cy + half, cx + half, cy - half)
+            # Draw the close icon with subpixel endpoints for better symmetry.
+            close_pen = QPen(pen)
+            close_pen.setWidthF(1.3)
+            close_pen.setCosmetic(True)
+            close_pen.setCapStyle(Qt.RoundCap)
+            close_pen.setJoinStyle(Qt.RoundJoin)
+            p.setRenderHint(QPainter.Antialiasing, True)
+            p.setPen(close_pen)
+            arm = float(half) - 0.5
+            p.drawLine(QPointF(cx - arm, cy - arm), QPointF(cx + arm, cy + arm))
+            p.drawLine(QPointF(cx - arm, cy + arm), QPointF(cx + arm, cy - arm))
 
 
 class CustomTitleBar(QWidget):
@@ -425,6 +434,7 @@ class MainWindow(QMainWindow):
         self.title_bar = CustomTitleBar(self, self.windowTitle())
         self.app_menu_bar = QMenuBar(self)
         self.app_menu_bar.setObjectName("appMenuBar")
+        self.app_menu_bar.setMouseTracking(True)
         self._top_menu_container = QWidget(self)
         self._top_menu_container.setObjectName("topMenuContainer")
         top_layout = QVBoxLayout(self._top_menu_container)
@@ -476,6 +486,7 @@ class MainWindow(QMainWindow):
         self.detached_workspace_tabs: dict[QWidget, DetachedWorkspaceWindow] = {}
 
         self._make_actions()
+        self.app_menu_bar.hovered.connect(self._open_menubar_menu_on_hover)
         self._apply_modern_theme()
         self._position_tabbar_buttons()
         QTimer.singleShot(0, self._position_tabbar_buttons)
@@ -815,6 +826,20 @@ class MainWindow(QMainWindow):
         profile_action = QAction("Profile", self)
         profile_action.triggered.connect(lambda: QMessageBox.information(self, "BetonCheck", "Profile settings will be added here."))
         menu.addAction(profile_action)
+
+    def _open_menubar_menu_on_hover(self, action: QAction):
+        menu = action.menu()
+        if menu is None:
+            return
+        if menu.isVisible():
+            return
+        for top_action in self.app_menu_bar.actions():
+            top_menu = top_action.menu()
+            if top_menu is not None and top_menu is not menu and top_menu.isVisible():
+                top_menu.close()
+        self.app_menu_bar.setActiveAction(action)
+        action_rect = self.app_menu_bar.actionGeometry(action)
+        menu.popup(self.app_menu_bar.mapToGlobal(action_rect.bottomLeft()))
 
     def set_default_project_root(self):
         d = QFileDialog.getExistingDirectory(self, "Set default project path")
