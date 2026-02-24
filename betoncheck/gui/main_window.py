@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 from pathlib import Path
 import re
 from typing import Optional
 
-from PySide6.QtCore import QEvent, QEasingCurve, QPropertyAnimation, QPoint, QRect, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QCursor, QIcon
+from PySide6.QtCore import QEvent, QEasingCurve, QPropertyAnimation, QPoint, QRect, QSize, Qt, Signal, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QCursor, QGuiApplication, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -41,6 +42,60 @@ from betoncheck.gui.shear_slab_widget import ShearSlabWidget
 from betoncheck.reporting.pdf_report import build_project_report_pdf
 from betoncheck.tasks.registry import all_tasks
 from betoncheck.versioning import APP_VERSION
+from betoncheck.core.update_storage import appdata_dir
+
+
+class TitleBarControlButton(QToolButton):
+    def __init__(self, kind: str, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._kind = kind
+        self._restore_mode = False
+        self.setText("")
+        self.setAutoRaise(False)
+        self.setCursor(Qt.ArrowCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+
+    def set_restore_mode(self, restore_mode: bool):
+        if self._restore_mode == restore_mode:
+            return
+        self._restore_mode = restore_mode
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        p.setRenderHint(QPainter.TextAntialiasing, False)
+        pen = QPen(self.palette().buttonText().color())
+        pen.setWidth(1)
+        pen.setCosmetic(True)
+        p.setPen(pen)
+
+        r = self.rect().adjusted(0, 0, -1, -1)
+        cx = r.center().x()
+        cy = r.center().y()
+        size = max(8, min(r.width(), r.height()) // 3)
+        half = size // 2
+
+        if self._kind == "min":
+            y = cy + 3
+            p.drawLine(cx - half, y, cx + half, y)
+            return
+
+        if self._kind == "max":
+            if self._restore_mode:
+                x1 = cx - half + 1
+                y1 = cy - half + 2
+                p.drawRect(x1, y1, size - 2, size - 2)
+                p.drawLine(x1 + 3, y1 - 2, x1 + size, y1 - 2)
+                p.drawLine(x1 + size, y1 - 2, x1 + size, y1 + size - 5)
+            else:
+                p.drawRect(cx - half, cy - half, size, size)
+            return
+
+        if self._kind == "close":
+            p.drawLine(cx - half, cy - half, cx + half, cy + half)
+            p.drawLine(cx - half, cy + half, cx + half, cy - half)
 
 
 class CustomTitleBar(QWidget):
@@ -50,10 +105,16 @@ class CustomTitleBar(QWidget):
         self.setObjectName("customTitleBar")
         self.setFixedHeight(30)
         self._drag_offset: Optional[QPoint] = None
+        self._last_windowed_size = QSize(1260, 760)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 0, 6, 0)
+        layout.setContentsMargins(8, 0, 0, 0)
         layout.setSpacing(6)
+
+        self._icon_label = QLabel(self)
+        self._icon_label.setObjectName("customTitleIcon")
+        self._icon_label.setFixedSize(16, 16)
+        layout.addWidget(self._icon_label, 0, Qt.AlignVCenter)
 
         self._title_label = QLabel(title, self)
         self._title_label.setObjectName("customTitleLabel")
@@ -63,26 +124,23 @@ class CustomTitleBar(QWidget):
         self._right_host.setObjectName("customTitleRightHost")
         self._right_layout = QHBoxLayout(self._right_host)
         self._right_layout.setContentsMargins(0, 0, 0, 0)
-        self._right_layout.setSpacing(4)
+        self._right_layout.setSpacing(0)
 
-        self._min_btn = QToolButton(self)
+        self._min_btn = TitleBarControlButton("min", self)
         self._min_btn.setObjectName("titleBarControl")
-        self._min_btn.setText("_")
-        self._min_btn.setFixedSize(30, 22)
+        self._min_btn.setFixedSize(46, 30)
         self._min_btn.clicked.connect(self._window.showMinimized)
         self._right_layout.addWidget(self._min_btn)
 
-        self._max_btn = QToolButton(self)
+        self._max_btn = TitleBarControlButton("max", self)
         self._max_btn.setObjectName("titleBarControl")
-        self._max_btn.setText("[ ]")
-        self._max_btn.setFixedSize(30, 22)
+        self._max_btn.setFixedSize(46, 30)
         self._max_btn.clicked.connect(self._toggle_max_restore)
         self._right_layout.addWidget(self._max_btn)
 
-        self._close_btn = QToolButton(self)
+        self._close_btn = TitleBarControlButton("close", self)
         self._close_btn.setObjectName("titleBarClose")
-        self._close_btn.setText("X")
-        self._close_btn.setFixedSize(30, 22)
+        self._close_btn.setFixedSize(46, 30)
         self._close_btn.clicked.connect(self._window.close)
         self._right_layout.addWidget(self._close_btn)
 
@@ -90,6 +148,7 @@ class CustomTitleBar(QWidget):
 
         self._window.installEventFilter(self)
         self._sync_title()
+        self._sync_icon()
         self._sync_max_button()
 
     def add_right_widget(self, widget: QWidget):
@@ -99,20 +158,36 @@ class CustomTitleBar(QWidget):
         if obj is self._window:
             if event.type() == QEvent.WindowTitleChange:
                 self._sync_title()
+            elif event.type() == QEvent.WindowIconChange:
+                self._sync_icon()
             elif event.type() == QEvent.WindowStateChange:
                 self._sync_max_button()
+            elif event.type() == QEvent.Resize:
+                if not self._window.isMaximized() and not self._window.isMinimized():
+                    self._last_windowed_size = self._window.size()
         return super().eventFilter(obj, event)
 
     def _sync_title(self):
         self._title_label.setText(self._window.windowTitle())
 
+    def _sync_icon(self):
+        icon = self._window.windowIcon()
+        if icon.isNull():
+            self._icon_label.clear()
+            return
+        self._icon_label.setPixmap(icon.pixmap(16, 16))
+
     def _sync_max_button(self):
-        self._max_btn.setText("[]" if self._window.isMaximized() else "[ ]")
+        self._max_btn.set_restore_mode(self._window.isMaximized())
 
     def _toggle_max_restore(self):
         if self._window.isMaximized():
             self._window.showNormal()
+            if self._last_windowed_size.isValid():
+                self._window.resize(self._last_windowed_size)
         else:
+            if not self._window.isMinimized():
+                self._last_windowed_size = self._window.size()
             self._window.showMaximized()
         self._sync_max_button()
 
@@ -128,6 +203,22 @@ class CustomTitleBar(QWidget):
             clicked = self.childAt(event.pos())
             if isinstance(clicked, QToolButton):
                 super().mousePressEvent(event)
+                return
+            if self._window.isMaximized():
+                global_pos = event.globalPosition().toPoint()
+                rel_x = event.position().x() / max(1, self.width())
+                y_in_bar = max(0, min(int(event.position().y()), self.height() - 1))
+
+                self._window.showNormal()
+                if self._last_windowed_size.isValid():
+                    self._window.resize(self._last_windowed_size)
+
+                w = self._window.frameGeometry().width()
+                new_x = global_pos.x() - int(w * rel_x)
+                new_y = global_pos.y() - y_in_bar
+                self._window.move(new_x, new_y)
+                self._drag_offset = QPoint(int(w * rel_x), y_in_bar)
+                event.accept()
                 return
             wh = self._window.windowHandle()
             if wh is not None and hasattr(wh, "startSystemMove"):
@@ -323,12 +414,18 @@ class MainWindow(QMainWindow):
         self.setWindowFlag(Qt.FramelessWindowHint, True)
         self.setWindowFlag(Qt.Window, True)
         self.setWindowTitle("BetonCheck")
-        self.resize(1260, 760)
+        self._maximize_on_first_show = True
+        self._startup_monitor_applied = False
+        self.startup_monitor_id = "primary"
+        self._monitor_action_group: Optional[QActionGroup] = None
         self.current_theme = "light"
+        self._load_ui_settings()
 
         self.title_bar = CustomTitleBar(self, self.windowTitle())
         self.app_menu_bar = QMenuBar(self)
+        self.app_menu_bar.setObjectName("appMenuBar")
         self._top_menu_container = QWidget(self)
+        self._top_menu_container.setObjectName("topMenuContainer")
         top_layout = QVBoxLayout(self._top_menu_container)
         top_layout.setContentsMargins(0, 0, 0, 0)
         top_layout.setSpacing(0)
@@ -380,8 +477,23 @@ class MainWindow(QMainWindow):
         self._make_actions()
         self._apply_modern_theme()
         self._position_tabbar_buttons()
+        QTimer.singleShot(0, self._position_tabbar_buttons)
         self._update_dock_all_visibility()
         self._update_workspace_tab_mobility()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._startup_monitor_applied:
+            self._startup_monitor_applied = True
+            self._apply_startup_monitor()
+        if self._maximize_on_first_show:
+            self._maximize_on_first_show = False
+            QTimer.singleShot(0, self.showMaximized)
+        self._position_tabbar_buttons()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._position_tabbar_buttons()
 
     def _apply_modern_theme(self):
         close_icon_path = (Path(__file__).resolve().parent / "assets" / "close_tab.svg").as_posix()
@@ -406,52 +518,72 @@ class MainWindow(QMainWindow):
                 color: #d7e1ec;
                 background: transparent;
             }
+            QWidget#topMenuContainer {
+                background: #0f1720;
+            }
             QWidget#customTitleBar {
                 background: #8c9095;
                 border-bottom: 1px solid #777b80;
             }
             QLabel#customTitleLabel {
-                color: #000000;
+                color: #ffffff;
                 font-weight: 600;
+                background: transparent;
+            }
+            QLabel#customTitleIcon {
                 background: transparent;
             }
             QToolButton#titleBarControl, QToolButton#titleBarClose {
                 background: transparent;
-                color: #000000;
+                color: #ffffff;
                 border: 1px solid transparent;
-                border-radius: 4px;
+                border-radius: 0px;
+                padding: 0px;
             }
             QToolButton#titleBarControl:hover {
-                background: #a2a6ab;
-                border-color: #8b9095;
+                background: #575757;
+                color: #1a1a1a;
+                border-color: transparent;
+            }
+            QToolButton#titleBarControl:pressed {
+                background: #8e9399;
+                color: #000000;
+                border-color: transparent;
             }
             QToolButton#titleBarClose:hover {
                 background: #d34c4c;
                 color: #ffffff;
-                border-color: #b54141;
+                border-color: transparent;
             }
-            QMenuBar {
+            QToolButton#titleBarClose:pressed {
+                background: #b54141;
+                color: #ffffff;
+                border-color: transparent;
+            }
+            QMenuBar#appMenuBar {
                 background: #cad0d6;
                 border-bottom: 1px solid #b2bac4;
                 padding: 4px 8px;
             }
-            QMenuBar::item {
+            QMenuBar#appMenuBar::item {
                 padding: 6px 10px;
                 border-radius: 8px;
                 background: transparent;
                 color: #000000;
             }
-            QMenuBar::item:selected {
+            QMenuBar#appMenuBar::item:selected {
                 background: #bcc4cd;
+                color: #000000;
             }
             QMenu {
                 background: #f4f6f9;
                 color: #000000;
                 border: 1px solid #d9dee6;
-                padding: 4px;
+                padding: 0px;
+                margin: 0px;
             }
             QMenu::item {
-                padding: 7px 12px;
+                padding: 7px 22px 7px 12px;
                 border-radius: 6px;
             }
             QMenu::item:selected {
@@ -659,6 +791,9 @@ class MainWindow(QMainWindow):
                 background: #f3f5f8;
                 color: #1f2937;
             }
+            QWidget#topMenuContainer {
+                background: #dfe5ed;
+            }
             QWidget#customTitleBar {
                 background: #8c9095;
                 border-bottom: 1px solid #777b80;
@@ -668,43 +803,59 @@ class MainWindow(QMainWindow):
                 font-weight: 600;
                 background: transparent;
             }
+            QLabel#customTitleIcon {
+                background: transparent;
+            }
             QToolButton#titleBarControl, QToolButton#titleBarClose {
                 background: transparent;
                 color: #000000;
                 border: 1px solid transparent;
-                border-radius: 4px;
+                border-radius: 0px;
+                padding: 0px;
             }
             QToolButton#titleBarControl:hover {
-                background: #a2a6ab;
-                border-color: #8b9095;
+                background: #e5e5e5;
+                color: #1a1a1a;
+                border-color: transparent;
+            }
+            QToolButton#titleBarControl:pressed {
+                background: #d5d5d5;
+                color: #000000;
+                border-color: transparent;
             }
             QToolButton#titleBarClose:hover {
-                background: #d34c4c;
+                background: #e81123;
                 color: #ffffff;
-                border-color: #b54141;
+                border-color: transparent;
             }
-            QMenuBar {
+            QToolButton#titleBarClose:pressed {
+                background: #bf0f1d;
+                color: #ffffff;
+                border-color: transparent;
+            }
+            QMenuBar#appMenuBar {
                 background: #cad0d6;
                 border-bottom: 1px solid #b2bac4;
                 padding: 4px 8px;
             }
-            QMenuBar::item {
+            QMenuBar#appMenuBar::item {
                 padding: 6px 10px;
                 border-radius: 8px;
                 background: transparent;
                 color: #000000;
             }
-            QMenuBar::item:selected {
+            QMenuBar#appMenuBar::item:selected {
                 background: #bcc4cd;
             }
             QMenu {
                 background: #f4f6f9;
                 color: #000000;
                 border: 1px solid #d9dee6;
-                padding: 4px;
+                padding: 0px;
+                margin: 0px;
             }
             QMenu::item {
-                padding: 7px 12px;
+                padding: 7px 22px 7px 12px;
                 border-radius: 6px;
             }
             QMenu::item:selected {
@@ -1153,6 +1304,7 @@ class MainWindow(QMainWindow):
             units_menu.addAction(action)
 
         display_menu = menu.addMenu("Display")
+        theme_menu = display_menu.addMenu("Theme")
         self.theme_light_action = QAction("Light", self)
         self.theme_light_action.setCheckable(True)
         self.theme_light_action.setChecked(self.current_theme == "light")
@@ -1165,8 +1317,13 @@ class MainWindow(QMainWindow):
         display_group.setExclusive(True)
         display_group.addAction(self.theme_light_action)
         display_group.addAction(self.theme_dark_action)
-        display_menu.addAction(self.theme_light_action)
-        display_menu.addAction(self.theme_dark_action)
+        theme_menu.addAction(self.theme_light_action)
+        theme_menu.addAction(self.theme_dark_action)
+
+        monitor_menu = display_menu.addMenu("Monitor")
+        monitor_menu.aboutToShow.connect(self._rebuild_monitor_menu)
+        self._monitor_menu = monitor_menu
+        self._rebuild_monitor_menu()
 
         self.show_start_tab_action = QAction("Show starting tab", self)
         self.show_start_tab_action.setCheckable(True)
@@ -1196,6 +1353,110 @@ class MainWindow(QMainWindow):
             "BetonCheck",
             f"Default project path set to:\n{self.default_project_root}\n\nNew project will auto-create as N_project.",
         )
+
+    def _ui_settings_file(self) -> Path:
+        return appdata_dir() / "ui_settings.json"
+
+    def _load_ui_settings(self):
+        p = self._ui_settings_file()
+        if not p.exists():
+            return
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            return
+        monitor_id = data.get("startup_monitor")
+        if isinstance(monitor_id, str) and monitor_id.strip():
+            self.startup_monitor_id = monitor_id
+
+    def _save_ui_settings(self):
+        data = {"startup_monitor": self.startup_monitor_id}
+        self._ui_settings_file().write_text(
+            json.dumps(data, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    def _monitor_id_for_screen(self, screen) -> str:
+        g = screen.geometry()
+        return f"{screen.name()}|{g.x()},{g.y()},{g.width()},{g.height()}"
+
+    def _label_for_screen(self, index: int, screen) -> str:
+        g = screen.geometry()
+        return f"Monitor {index + 1}: {screen.name()} ({g.width()}x{g.height()})"
+
+    def _rebuild_monitor_menu(self):
+        if not hasattr(self, "_monitor_menu"):
+            return
+        menu = self._monitor_menu
+        try:
+            menu.clear()
+        except RuntimeError:
+            return
+
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        self._monitor_action_group = group
+
+        try:
+            primary_action = QAction("Primary monitor", self)
+            primary_action.setCheckable(True)
+            primary_action.setChecked(self.startup_monitor_id == "primary")
+            primary_action.triggered.connect(lambda checked: self._set_startup_monitor("primary") if checked else None)
+            group.addAction(primary_action)
+            menu.addAction(primary_action)
+            menu.addSeparator()
+        except RuntimeError:
+            return
+
+        screens = QGuiApplication.screens()
+        for i, screen in enumerate(screens):
+            monitor_id = self._monitor_id_for_screen(screen)
+            action = QAction(self._label_for_screen(i, screen), self)
+            action.setCheckable(True)
+            action.setChecked(self.startup_monitor_id == monitor_id)
+            action.triggered.connect(
+                lambda checked, m_id=monitor_id: self._set_startup_monitor(m_id) if checked else None
+            )
+            group.addAction(action)
+            try:
+                menu.addAction(action)
+            except RuntimeError:
+                return
+
+        if not any(a.isChecked() for a in group.actions()):
+            primary_action.setChecked(True)
+
+    def _set_startup_monitor(self, monitor_id: str):
+        if self.startup_monitor_id == monitor_id:
+            return
+        self.startup_monitor_id = monitor_id
+        self._save_ui_settings()
+
+    def _resolve_startup_screen(self):
+        screens = QGuiApplication.screens()
+        if not screens:
+            return None
+        if self.startup_monitor_id == "primary":
+            return QGuiApplication.primaryScreen() or screens[0]
+        for screen in screens:
+            if self._monitor_id_for_screen(screen) == self.startup_monitor_id:
+                return screen
+        return QGuiApplication.primaryScreen() or screens[0]
+
+    def _apply_startup_monitor(self):
+        target_screen = self._resolve_startup_screen()
+        if target_screen is None:
+            return
+        wh = self.windowHandle()
+        if wh is not None and wh.screen() is not target_screen:
+            wh.setScreen(target_screen)
+
+        geo = target_screen.availableGeometry()
+        w = min(1260, geo.width())
+        h = min(760, geo.height())
+        x = geo.x() + max(0, (geo.width() - w) // 2)
+        y = geo.y() + max(0, (geo.height() - h) // 2)
+        self.setGeometry(x, y, w, h)
 
     def _next_auto_project_name(self, root: Path) -> str:
         used: set[int] = set()
@@ -1764,3 +2025,6 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "BetonCheck", "Report created.")
         except Exception as ex:
             QMessageBox.critical(self, "Error", f"Report export failed: {ex}")
+
+
+
