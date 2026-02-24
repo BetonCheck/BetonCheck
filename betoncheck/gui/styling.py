@@ -84,7 +84,7 @@ THEME_STYLES: dict[str, str] = {
                 border-radius: 6px;
             }
             QMenu::item:selected {
-                background: #e7ebf0;
+                background: #757575;
             }
             QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {
                 background: #111b27;
