@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 from betoncheck.core.models import Element, Project, TaskInstance, load_project, save_project
 from betoncheck.gui.diagnostics_dialog import DiagnosticsDialog
 from betoncheck.gui.shear_slab_widget import ShearSlabWidget
-from betoncheck.gui.styling import THEME_STYLES
+from betoncheck.gui.styling import THEME_STYLES, UI_METRICS
 from betoncheck.reporting.pdf_report import build_project_report_pdf
 from betoncheck.tasks.registry import all_tasks
 from betoncheck.versioning import APP_VERSION
@@ -95,7 +95,6 @@ class TitleBarControlButton(QToolButton):
             return
 
         if self._kind == "close":
-            # Draw the close icon with subpixel endpoints for better symmetry.
             close_pen = QPen(pen)
             close_pen.setWidthF(1.3)
             close_pen.setCosmetic(True)
@@ -434,6 +433,7 @@ class MainWindow(QMainWindow):
         self._startup_monitor_applied = False
         self.startup_monitor_id = "primary"
         self._monitor_action_group: Optional[QActionGroup] = None
+        self.default_project_root: Optional[Path] = None
         self.current_theme = "light"
         self._load_ui_settings()
 
@@ -450,7 +450,6 @@ class MainWindow(QMainWindow):
         self.setMenuWidget(self._top_menu_container)
 
         self.recent_projects: list[Path] = []
-        self.default_project_root: Optional[Path] = None
         self.workspace_projects: dict[QWidget, WorkspaceProject] = {}
         self.workspace_tabs = QTabWidget()
         self.workspace_tabs.setObjectName("workspaceTabs")
@@ -659,6 +658,7 @@ class MainWindow(QMainWindow):
 
         ws.project.name = new_name
         self.workspace_tabs.setTabText(idx, new_name)
+        ws.ui.tree.setHeaderLabel(f"Project: {new_name}")
         try:
             save_project(ws.project_dir, ws.project)
         except Exception as ex:
@@ -843,6 +843,7 @@ class MainWindow(QMainWindow):
         if not d:
             return
         self.default_project_root = Path(d).expanduser().resolve()
+        self._save_ui_settings()
         QMessageBox.information(
             self,
             "BetonCheck",
@@ -863,9 +864,18 @@ class MainWindow(QMainWindow):
         monitor_id = data.get("startup_monitor")
         if isinstance(monitor_id, str) and monitor_id.strip():
             self.startup_monitor_id = monitor_id
+        project_root = data.get("default_project_root")
+        if isinstance(project_root, str) and project_root.strip():
+            try:
+                self.default_project_root = Path(project_root).expanduser().resolve()
+            except Exception:
+                self.default_project_root = None
 
     def _save_ui_settings(self):
-        data = {"startup_monitor": self.startup_monitor_id}
+        data = {
+            "startup_monitor": self.startup_monitor_id,
+            "default_project_root": str(self.default_project_root) if self.default_project_root is not None else None,
+        }
         self._ui_settings_file().write_text(
             json.dumps(data, ensure_ascii=False, indent=2),
             encoding="utf-8",
@@ -971,14 +981,19 @@ class MainWindow(QMainWindow):
     def _build_start_tab(self) -> QWidget:
         page = QWidget()
         root = QHBoxLayout(page)
-        root.setContentsMargins(14, 14, 14, 14)
-        root.setSpacing(14)
+        pane_outer_margin = UI_METRICS["pane_outer_margin"]
+        side_panel_padding = UI_METRICS["side_panel_padding"]
+        side_panel_content_width = UI_METRICS["side_panel_content_width"]
+        side_panel_total_width = side_panel_content_width + (side_panel_padding * 2)
+        right_panel_padding = UI_METRICS["right_panel_padding"]
+        root.setContentsMargins(pane_outer_margin, pane_outer_margin, pane_outer_margin, pane_outer_margin)
+        root.setSpacing(UI_METRICS["pane_gap"])
 
         left = QWidget()
         left.setObjectName("leftPanel")
-        left.setMinimumWidth(220)
+        left.setFixedWidth(side_panel_total_width)
         left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(12, 12, 12, 12)
+        left_layout.setContentsMargins(side_panel_padding, side_panel_padding, side_panel_padding, side_panel_padding)
         left_layout.setSpacing(10)
 
         title = QLabel("Start")
@@ -1006,7 +1021,7 @@ class MainWindow(QMainWindow):
         right = QWidget()
         right.setObjectName("rightPanel")
         right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(12, 12, 12, 12)
+        right_layout.setContentsMargins(right_panel_padding, right_panel_padding, right_panel_padding, right_panel_padding)
         right_layout.setSpacing(10)
 
         examples_title = QLabel("Example tasks")
@@ -1041,22 +1056,41 @@ class MainWindow(QMainWindow):
     def _create_project_tab(self) -> tuple[QWidget, ProjectUi]:
         page = QWidget()
         root = QVBoxLayout(page)
-        root.setContentsMargins(14, 14, 14, 14)
-        root.setSpacing(10)
+        pane_outer_margin = UI_METRICS["pane_outer_margin"]
+        side_panel_padding = UI_METRICS["side_panel_padding"]
+        side_panel_content_width = UI_METRICS["side_panel_content_width"]
+        side_panel_total_width = side_panel_content_width + (side_panel_padding * 2)
+        right_panel_padding = UI_METRICS["right_panel_padding"]
+        root.setContentsMargins(pane_outer_margin, pane_outer_margin, pane_outer_margin, pane_outer_margin)
+        root.setSpacing(UI_METRICS["pane_vertical_spacing"])
 
         splitter = QSplitter(Qt.Horizontal)
+        splitter.setObjectName("projectPaneSplitter")
         splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(UI_METRICS["pane_gap"])
         root.addWidget(splitter)
 
+        left = QWidget()
+        left.setObjectName("leftPanel")
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(side_panel_padding, side_panel_padding, side_panel_padding, side_panel_padding)
+        left_layout.setSpacing(0)
+
         tree = QTreeWidget()
-        tree.setHeaderLabels(["Project"])
-        tree.setMinimumWidth(230)
+        tree.setObjectName("projectTree")
+        tree.setHeaderLabels(["Project:"])
+        tree.setFixedWidth(side_panel_content_width)
         tree.setAlternatingRowColors(True)
         tree.itemSelectionChanged.connect(self.on_tree_select)
-        splitter.addWidget(tree)
+        left_layout.addWidget(tree)
+        left.setFixedWidth(side_panel_total_width)
+        splitter.addWidget(left)
 
         right = QWidget()
+        right.setObjectName("rightPanel")
         right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(right_panel_padding, right_panel_padding, right_panel_padding, right_panel_padding)
+        right_layout.setSpacing(0)
 
         task_stack = QStackedWidget()
         placeholder = QWidget()
@@ -1367,6 +1401,7 @@ class MainWindow(QMainWindow):
     def refresh_tree(self, ws: WorkspaceProject):
         tree = ws.ui.tree
         tree.clear()
+        tree.setHeaderLabel(f"Project: {ws.project.name}")
 
         system = QTreeWidgetItem(["System"])
         system.setData(0, Qt.UserRole, ("group", "system"))

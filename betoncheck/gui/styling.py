@@ -1,5 +1,14 @@
 from __future__ import annotations
 
+UI_METRICS: dict[str, int] = {
+    "pane_outer_margin": 14,
+    "pane_gap": 14,
+    "pane_vertical_spacing": 10,
+    "side_panel_content_width": 300,
+    "side_panel_padding": 14,
+    "right_panel_padding": 12,
+}
+
 
 THEME_STYLES: dict[str, str] = {
     "dark": """
@@ -154,9 +163,9 @@ THEME_STYLES: dict[str, str] = {
             }
             QTabWidget#taskTabs::pane {
                 border: 1px solid #2b3a4d;
-                border-top-left-radius: 0px;
-                border-top-right-radius: 0px;
-                border-bottom-left-radius: 10px;
+                border-top-left-radius: 10px;
+                border-top-right-radius: 10px;
+                border-bottom-left-radius: 0px;
                 border-bottom-right-radius: 10px;
                 background: #0f1720;
                 bottom: -1px;
@@ -196,6 +205,9 @@ THEME_STYLES: dict[str, str] = {
                 background: #2b3a4d;
                 width: 1px;
             }
+            QSplitter#projectPaneSplitter::handle {
+                background: transparent;
+            }
             QTreeWidget, QListWidget {
                 background: #111b27;
                 color: #d7e1ec;
@@ -206,6 +218,12 @@ THEME_STYLES: dict[str, str] = {
                 alternate-background-color: #142232;
                 selection-background-color: #2a4058;
                 selection-color: #f2f6fb;
+            }
+            QTreeWidget#projectTree QHeaderView::section {
+                background: #111b27;
+                color: #d7e1ec;
+                border: none;
+                padding: 2px 2px 8px 2px;
             }
             QTreeWidget::item, QListWidget::item {
                 border-radius: 6px;
@@ -415,9 +433,9 @@ THEME_STYLES: dict[str, str] = {
             }
             QTabWidget#taskTabs::pane {
                 border: 1px solid #dbe2ea;
-                border-top-left-radius: 0px;
-                border-top-right-radius: 0px;
-                border-bottom-left-radius: 10px;
+                border-top-left-radius: 10px;
+                border-top-right-radius: 10px;
+                border-bottom-left-radius: 0px;
                 border-bottom-right-radius: 10px;
                 background: #ffffff;
                 bottom: -1px;
@@ -457,12 +475,21 @@ THEME_STYLES: dict[str, str] = {
                 background: #e5eaf1;
                 width: 1px;
             }
+            QSplitter#projectPaneSplitter::handle {
+                background: transparent;
+            }
             QTreeWidget, QListWidget {
                 background: #ffffff;
                 border: 1px solid #dbe2ea;
                 border-radius: 10px;
                 outline: 0;
                 padding: 4px;
+            }
+            QTreeWidget#projectTree QHeaderView::section {
+                background: #ffffff;
+                color: #1f2937;
+                border: none;
+                padding: 2px 2px 8px 2px;
             }
             QTreeWidget::item, QListWidget::item {
                 border-radius: 6px;
