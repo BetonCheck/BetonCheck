@@ -113,6 +113,7 @@ class CustomTitleBar(QWidget):
         super().__init__(window)
         self._window = window
         self.setObjectName("customTitleBar")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self.setFixedHeight(30)
         self._drag_offset: Optional[QPoint] = None
         self._last_windowed_size = QSize(1260, 760)
@@ -335,15 +336,20 @@ class DetachedWorkspaceWindow(QMainWindow):
         host_layout.addWidget(self._content, 1)
         self.setCentralWidget(host)
 
-        dock_icon = QIcon(str(Path(__file__).resolve().parent / "assets" / "dock_back.svg"))
         self._dock_btn = QToolButton(self._title_bar)
         self._dock_btn.setObjectName("dockBackButton")
         self._dock_btn.setAutoRaise(True)
-        self._dock_btn.setIcon(dock_icon)
         self._dock_btn.setFixedSize(22, 22)
         self._dock_btn.setToolTip("Dock back")
         self._dock_btn.clicked.connect(self.request_dock)
         self._title_bar.add_right_widget(self._dock_btn)
+        parent_theme = getattr(parent, "current_theme", "light")
+        self.apply_theme_icons(parent_theme)
+
+    def apply_theme_icons(self, theme: str):
+        assets_dir = Path(__file__).resolve().parent / "assets"
+        icon_name = "dock_back_light.svg" if theme == "dark" else "dock_back.svg"
+        self._dock_btn.setIcon(QIcon(str(assets_dir / icon_name)))
 
     def _take_content(self) -> Optional[QWidget]:
         if self._content is None:
@@ -434,7 +440,6 @@ class MainWindow(QMainWindow):
         self.title_bar = CustomTitleBar(self, self.windowTitle())
         self.app_menu_bar = QMenuBar(self)
         self.app_menu_bar.setObjectName("appMenuBar")
-        self.app_menu_bar.setMouseTracking(True)
         self._top_menu_container = QWidget(self)
         self._top_menu_container.setObjectName("topMenuContainer")
         top_layout = QVBoxLayout(self._top_menu_container)
@@ -486,7 +491,6 @@ class MainWindow(QMainWindow):
         self.detached_workspace_tabs: dict[QWidget, DetachedWorkspaceWindow] = {}
 
         self._make_actions()
-        self.app_menu_bar.hovered.connect(self._open_menubar_menu_on_hover)
         self._apply_modern_theme()
         self._position_tabbar_buttons()
         QTimer.singleShot(0, self._position_tabbar_buttons)
@@ -508,7 +512,13 @@ class MainWindow(QMainWindow):
         self._position_tabbar_buttons()
 
     def _apply_modern_theme(self):
-        close_icon_path = (Path(__file__).resolve().parent / "assets" / "close_tab.svg").as_posix()
+        assets_dir = Path(__file__).resolve().parent / "assets"
+        close_icon_name = "close_tab_light.svg" if self.current_theme == "dark" else "close_tab.svg"
+        close_icon_path = (assets_dir / close_icon_name).as_posix()
+        dock_all_name = "dock_all_light.svg" if self.current_theme == "dark" else "dock_all.svg"
+        self.dock_all_btn.setIcon(QIcon(str(assets_dir / dock_all_name)))
+        for detached in self.detached_workspace_tabs.values():
+            detached.apply_theme_icons(self.current_theme)
         app = QApplication.instance()
         if app is None:
             return
@@ -827,19 +837,6 @@ class MainWindow(QMainWindow):
         profile_action.triggered.connect(lambda: QMessageBox.information(self, "BetonCheck", "Profile settings will be added here."))
         menu.addAction(profile_action)
 
-    def _open_menubar_menu_on_hover(self, action: QAction):
-        menu = action.menu()
-        if menu is None:
-            return
-        if menu.isVisible():
-            return
-        for top_action in self.app_menu_bar.actions():
-            top_menu = top_action.menu()
-            if top_menu is not None and top_menu is not menu and top_menu.isVisible():
-                top_menu.close()
-        self.app_menu_bar.setActiveAction(action)
-        action_rect = self.app_menu_bar.actionGeometry(action)
-        menu.popup(self.app_menu_bar.mapToGlobal(action_rect.bottomLeft()))
 
     def set_default_project_root(self):
         d = QFileDialog.getExistingDirectory(self, "Set default project path")

@@ -20,7 +20,10 @@ THEME_STYLES: dict[str, str] = {
             }
             QWidget#customTitleBar {
                 background: #283340;
-                border-bottom: 1px solid #3b3b3b;
+                border-bottom: none;
+            }
+            QWidget#customTitleRightHost {
+                background: #283340;
             }
             QLabel#customTitleLabel {
                 color: #dbdbdb;
@@ -31,14 +34,14 @@ THEME_STYLES: dict[str, str] = {
                 background: transparent;
             }
             QToolButton#titleBarControl, QToolButton#titleBarClose {
-                background: transparent;
+                background: #283340;
                 color: #dbdbdb;
                 border: 1px solid transparent;
                 border-radius: 0px;
                 padding: 0px;
             }
             QToolButton#titleBarControl:hover {
-                background: #a2a6ab;
+                background: #636363;
                 color: #1a1a1a;
                 border-color: transparent;
             }
@@ -113,16 +116,17 @@ THEME_STYLES: dict[str, str] = {
                 border-bottom: 1px solid #2b3a4d;
                 border-top: none;
                 border-radius: 0px;
-                background: #283340;
+                background: #25313d;
                 top: 0px;
             }
             QTabWidget#workspaceTabs QTabBar {
                 qproperty-drawBase: 0;
+                background: #25313d;
                 border: none;
             }
             QTabWidget#workspaceTabs QTabBar::tab {
-                background: #1a2736;
-                color: #9fb2c7;
+                background: #182430;
+                color: #aabdd0;
                 border: 1px solid #2b3a4d;
                 border-bottom: none;
                 padding: 8px 40px 8px 12px;
@@ -130,11 +134,11 @@ THEME_STYLES: dict[str, str] = {
                 border-top-right-radius: 6px;
             }
             QTabWidget#workspaceTabs QTabBar::tab:selected {
-                background: #0f1720;
+                background: #212A33;
                 color: #f2f6fb;
             }
             QTabWidget#workspaceTabs QTabBar::tab:hover {
-                background: #233347;
+                background: #2a3c50;
             }
             QTabWidget#workspaceTabs QTabBar::close-button {
                 image: url("__CLOSE_ICON__");
@@ -145,8 +149,8 @@ THEME_STYLES: dict[str, str] = {
                 margin-right: 5px;
             }
             QTabWidget#workspaceTabs QTabBar::close-button:hover {
-                background: #3b4f64;
-                border-radius: 2px;
+                background: transparent;
+                border-radius: 0px;
             }
             QTabWidget#taskTabs::pane {
                 border: 1px solid #2b3a4d;
@@ -158,8 +162,8 @@ THEME_STYLES: dict[str, str] = {
                 bottom: -1px;
             }
             QTabWidget#taskTabs QTabBar::tab {
-                background: #1a2736;
-                color: #9fb2c7;
+                background: #1f2d3c;
+                color: #aabdd0;
                 border: 1px solid #2b3a4d;
                 border-top: none;
                 padding: 8px 42px 8px 12px;
@@ -174,7 +178,7 @@ THEME_STYLES: dict[str, str] = {
                 color: #f2f6fb;
             }
             QTabWidget#taskTabs QTabBar::tab:hover {
-                background: #233347;
+                background: #2a3c50;
             }
             QTabWidget#taskTabs QTabBar::close-button {
                 image: url("__CLOSE_ICON__");
@@ -185,8 +189,8 @@ THEME_STYLES: dict[str, str] = {
                 right: 14px;
             }
             QTabWidget#taskTabs QTabBar::close-button:hover {
-                background: #3b4f64;
-                border-radius: 2px;
+                background: transparent;
+                border-radius: 0px;
             }
             QSplitter::handle {
                 background: #2b3a4d;
@@ -296,7 +300,10 @@ THEME_STYLES: dict[str, str] = {
             }
             QWidget#customTitleBar {
                 background: #e3e3e3;
-                border-bottom: 1px solid #8f8f8f;
+                border-bottom: none;
+            }
+            QWidget#customTitleRightHost {
+                background: #e3e3e3;
             }
             QLabel#customTitleLabel {
                 color: #000000;
