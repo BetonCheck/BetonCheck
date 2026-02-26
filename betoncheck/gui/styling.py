@@ -175,7 +175,7 @@ THEME_STYLES: dict[str, str] = {
                 color: #aabdd0;
                 border: 1px solid #2b3a4d;
                 border-top: none;
-                padding: 8px 42px 8px 12px;
+                padding: 8px 40px 8px 12px;
                 margin-right: 4px;
                 border-top-left-radius: 0px;
                 border-top-right-radius: 0px;
@@ -195,7 +195,7 @@ THEME_STYLES: dict[str, str] = {
                 subcontrol-position: right;
                 width: 12px;
                 height: 12px;
-                right: 14px;
+                margin-right: 5px;
             }
             QTabWidget#taskTabs QTabBar::close-button:hover {
                 background: transparent;
@@ -204,9 +204,6 @@ THEME_STYLES: dict[str, str] = {
             QSplitter::handle {
                 background: #2b3a4d;
                 width: 1px;
-            }
-            QSplitter#projectPaneSplitter::handle {
-                background: transparent;
             }
             QTreeWidget, QListWidget {
                 background: #111b27;
@@ -218,12 +215,6 @@ THEME_STYLES: dict[str, str] = {
                 alternate-background-color: #142232;
                 selection-background-color: #2a4058;
                 selection-color: #f2f6fb;
-            }
-            QTreeWidget#projectTree QHeaderView::section {
-                background: #111b27;
-                color: #d7e1ec;
-                border: none;
-                padding: 2px 2px 8px 2px;
             }
             QTreeWidget::item, QListWidget::item {
                 border-radius: 6px;
@@ -445,7 +436,7 @@ THEME_STYLES: dict[str, str] = {
                 color: #243447;
                 border: 1px solid #dbe2ea;
                 border-top: none;
-                padding: 8px 42px 8px 12px;
+                padding: 8px 40px 8px 12px;
                 margin-right: 4px;
                 border-top-left-radius: 0px;
                 border-top-right-radius: 0px;
@@ -465,7 +456,7 @@ THEME_STYLES: dict[str, str] = {
                 subcontrol-position: right;
                 width: 12px;
                 height: 12px;
-                right: 14px;
+                margin-right: 5px;
             }
             QTabWidget#taskTabs QTabBar::close-button:hover {
                 background: #e2e8f0;
@@ -475,21 +466,12 @@ THEME_STYLES: dict[str, str] = {
                 background: #e5eaf1;
                 width: 1px;
             }
-            QSplitter#projectPaneSplitter::handle {
-                background: transparent;
-            }
             QTreeWidget, QListWidget {
                 background: #ffffff;
                 border: 1px solid #dbe2ea;
                 border-radius: 10px;
                 outline: 0;
                 padding: 4px;
-            }
-            QTreeWidget#projectTree QHeaderView::section {
-                background: #ffffff;
-                color: #1f2937;
-                border: none;
-                padding: 2px 2px 8px 2px;
             }
             QTreeWidget::item, QListWidget::item {
                 border-radius: 6px;

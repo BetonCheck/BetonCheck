@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import re
+import shutil
 from typing import Optional
 
 from PySide6.QtCore import QEvent, QEasingCurve, QPropertyAnimation, QPoint, QPointF, QRect, QSize, Qt, Signal, QTimer
@@ -26,7 +27,6 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QSplitter,
-    QStackedWidget,
     QTabBar,
     QTabWidget,
     QToolButton,
@@ -256,7 +256,6 @@ class CustomTitleBar(QWidget):
 class ProjectUi:
     tree: QTreeWidget
     task_tabs: QTabWidget
-    task_stack: QStackedWidget
 
 
 @dataclass
@@ -265,6 +264,89 @@ class WorkspaceProject:
     project: Project
     ui: ProjectUi
     task_tab_by_id: dict[str, int] = field(default_factory=dict)
+    fixed_tab_by_id: dict[str, int] = field(default_factory=dict)
+
+
+class ProjectInfoWidget(QWidget):
+    save_requested = Signal(str, str, str, str)
+
+    def __init__(self, project_name: str, project_path: Path, author: str, company_logo_path: str, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(12)
+
+        title = QLabel("Project info")
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
+
+        form = QFormLayout()
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(10)
+
+        self.name_edit = QLineEdit(project_name)
+        form.addRow("Name", self.name_edit)
+
+        path_row = QWidget()
+        path_layout = QHBoxLayout(path_row)
+        path_layout.setContentsMargins(0, 0, 0, 0)
+        path_layout.setSpacing(8)
+        self.path_edit = QLineEdit(str(project_path))
+        self.path_browse_btn = QPushButton("Browse")
+        self.path_browse_btn.clicked.connect(self._browse_project_path)
+        path_layout.addWidget(self.path_edit, 1)
+        path_layout.addWidget(self.path_browse_btn, 0)
+        form.addRow("Path", path_row)
+
+        self.author_edit = QLineEdit(author)
+        form.addRow("Author", self.author_edit)
+
+        logo_row = QWidget()
+        logo_layout = QHBoxLayout(logo_row)
+        logo_layout.setContentsMargins(0, 0, 0, 0)
+        logo_layout.setSpacing(8)
+        self.logo_edit = QLineEdit(company_logo_path)
+        self.logo_browse_btn = QPushButton("Browse")
+        self.logo_browse_btn.clicked.connect(self._browse_logo_path)
+        logo_layout.addWidget(self.logo_edit, 1)
+        logo_layout.addWidget(self.logo_browse_btn, 0)
+        form.addRow("Company logo", logo_row)
+
+        layout.addLayout(form)
+
+        actions = QHBoxLayout()
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.addStretch(1)
+        self.save_btn = QPushButton("Apply")
+        self.save_btn.clicked.connect(self._emit_save)
+        actions.addWidget(self.save_btn, 0)
+        layout.addLayout(actions)
+        layout.addStretch(1)
+
+    def _browse_project_path(self):
+        base = self.path_edit.text().strip() or str(Path.home())
+        selected = QFileDialog.getExistingDirectory(self, "Select project folder", base)
+        if selected:
+            self.path_edit.setText(selected)
+
+    def _browse_logo_path(self):
+        base = str(Path(self.logo_edit.text().strip()).parent) if self.logo_edit.text().strip() else str(Path.home())
+        selected, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select company logo",
+            base,
+            "Images (*.png *.jpg *.jpeg *.bmp *.svg *.webp);;All files (*.*)",
+        )
+        if selected:
+            self.logo_edit.setText(selected)
+
+    def _emit_save(self):
+        self.save_requested.emit(
+            self.name_edit.text().strip(),
+            self.path_edit.text().strip(),
+            self.author_edit.text().strip(),
+            self.logo_edit.text().strip(),
+        )
 
 
 class DetachableTabBar(QTabBar):
@@ -1070,6 +1152,23 @@ class MainWindow(QMainWindow):
         splitter.setHandleWidth(UI_METRICS["pane_gap"])
         root.addWidget(splitter)
 
+        right = QWidget()
+        right.setObjectName("rightPanel")
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(right_panel_padding, right_panel_padding, right_panel_padding, right_panel_padding)
+        right_layout.setSpacing(0)
+
+        task_tabs = QTabWidget()
+        task_tabs.setObjectName("taskTabs")
+        task_tabs.setTabPosition(QTabWidget.South)
+        task_tabs.setTabsClosable(True)
+        task_tabs.setMovable(True)
+        task_tabs.tabCloseRequested.connect(self.on_task_tab_close)
+        task_tabs.currentChanged.connect(self.on_task_tab_changed)
+        task_tabs.tabBar().tabMoved.connect(self.on_task_tab_moved)
+        right_layout.addWidget(task_tabs)
+        splitter.addWidget(right)
+
         left = QWidget()
         left.setObjectName("leftPanel")
         left_layout = QVBoxLayout(left)
@@ -1085,35 +1184,10 @@ class MainWindow(QMainWindow):
         left_layout.addWidget(tree)
         left.setFixedWidth(side_panel_total_width)
         splitter.addWidget(left)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 0)
 
-        right = QWidget()
-        right.setObjectName("rightPanel")
-        right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(right_panel_padding, right_panel_padding, right_panel_padding, right_panel_padding)
-        right_layout.setSpacing(0)
-
-        task_stack = QStackedWidget()
-        placeholder = QWidget()
-        ph_lay = QVBoxLayout(placeholder)
-        ph_lay.addWidget(QLabel("Main window showing tasks"), alignment=Qt.AlignCenter)
-        task_stack.addWidget(placeholder)
-
-        task_tabs = QTabWidget()
-        task_tabs.setObjectName("taskTabs")
-        task_tabs.setTabPosition(QTabWidget.South)
-        task_tabs.setTabsClosable(True)
-        task_tabs.setMovable(True)
-        task_tabs.tabCloseRequested.connect(self.on_task_tab_close)
-        task_tabs.currentChanged.connect(self.on_task_tab_changed)
-        task_tabs.tabBar().tabMoved.connect(self.on_task_tab_moved)
-        task_tabs.addTab(task_stack, "Task area")
-        task_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
-
-        right_layout.addWidget(task_tabs)
-        splitter.addWidget(right)
-        splitter.setStretchFactor(1, 1)
-
-        return page, ProjectUi(tree=tree, task_tabs=task_tabs, task_stack=task_stack)
+        return page, ProjectUi(tree=tree, task_tabs=task_tabs)
 
     def show_program_info(self):
         QMessageBox.information(
@@ -1247,6 +1321,7 @@ class MainWindow(QMainWindow):
         self.workspace_tabs.setCurrentIndex(idx)
 
         self.refresh_tree(ws)
+        self.open_fixed_page("project_info", ws)
         self._position_tabbar_buttons()
         self._update_workspace_tab_mobility()
         self._update_task_tab_mobility(ws)
@@ -1400,6 +1475,11 @@ class MainWindow(QMainWindow):
 
     def refresh_tree(self, ws: WorkspaceProject):
         tree = ws.ui.tree
+        prev_kind = None
+        prev_obj_id = None
+        prev_current = tree.currentItem()
+        if prev_current is not None:
+            prev_kind, prev_obj_id = prev_current.data(0, Qt.UserRole) or (None, None)
         tree.clear()
         tree.setHeaderLabel(f"Project: {ws.project.name}")
 
@@ -1429,7 +1509,24 @@ class MainWindow(QMainWindow):
         results.addChild(rep)
 
         tree.expandAll()
-        tree.setCurrentItem(system.child(0))
+        selected = None
+        if prev_kind is not None:
+            root = tree.invisibleRootItem()
+            for i in range(root.childCount()):
+                group = root.child(i)
+                group_kind, group_obj_id = group.data(0, Qt.UserRole) or (None, None)
+                if group_kind == prev_kind and group_obj_id == prev_obj_id:
+                    selected = group
+                    break
+                for j in range(group.childCount()):
+                    child = group.child(j)
+                    kind, obj_id = child.data(0, Qt.UserRole) or (None, None)
+                    if kind == prev_kind and obj_id == prev_obj_id:
+                        selected = child
+                        break
+                if selected is not None:
+                    break
+        tree.setCurrentItem(selected or system.child(0))
 
     def on_tree_select(self):
         tree = self.sender()
@@ -1446,8 +1543,40 @@ class MainWindow(QMainWindow):
         kind, obj_id = items[0].data(0, Qt.UserRole) or (None, None)
         if kind == "task":
             self.open_task(obj_id, ws)
+        elif kind == "fixed":
+            self.open_fixed_page(obj_id, ws)
         elif kind == "report":
             QMessageBox.information(self, "Report", "Report workflow will be available from the Results group.")
+
+    def open_fixed_page(self, fixed_id: str, ws: WorkspaceProject):
+        self._rebuild_task_tab_index(ws)
+        existing_tab_index = ws.fixed_tab_by_id.get(fixed_id)
+        if existing_tab_index is not None and existing_tab_index < ws.ui.task_tabs.count():
+            ws.ui.task_tabs.setCurrentIndex(existing_tab_index)
+            return
+
+        if fixed_id == "project_info":
+            w = ProjectInfoWidget(
+                project_name=ws.project.name,
+                project_path=ws.project_dir,
+                author=ws.project.author,
+                company_logo_path=ws.project.company_logo_path,
+            )
+            w.save_requested.connect(
+                lambda name, path, author, logo: self._apply_project_info(ws, name, path, author, logo)
+            )
+            tab_title = "Project info"
+        else:
+            w = QWidget()
+            lay = QVBoxLayout(w)
+            lay.addWidget(QLabel(f"Page '{fixed_id}' is not implemented yet."))
+            tab_title = fixed_id.replace("_", " ").title()
+
+        idx = ws.ui.task_tabs.addTab(w, tab_title)
+        ws.ui.task_tabs.widget(idx).setProperty("fixed_id", fixed_id)
+        ws.fixed_tab_by_id[fixed_id] = idx
+        ws.ui.task_tabs.setCurrentIndex(idx)
+        self._update_task_tab_mobility(ws)
 
     def open_task(self, task_instance_id: str, ws: WorkspaceProject):
         self._rebuild_task_tab_index(ws)
@@ -1480,8 +1609,6 @@ class MainWindow(QMainWindow):
         ws = self._workspace_for_task_tabs(task_tabs)
         if not ws:
             return
-        if index == 0:
-            return
 
         widget = ws.ui.task_tabs.widget(index)
         ws.ui.task_tabs.removeTab(index)
@@ -1504,20 +1631,39 @@ class MainWindow(QMainWindow):
 
     def _rebuild_task_tab_index(self, ws: WorkspaceProject):
         remapped: dict[str, int] = {}
-        for i in range(1, ws.ui.task_tabs.count()):
+        remapped_fixed: dict[str, int] = {}
+        for i in range(ws.ui.task_tabs.count()):
             widget = ws.ui.task_tabs.widget(i)
             task_id = widget.property("task_id") if widget is not None else None
             if isinstance(task_id, str) and task_id:
                 remapped[task_id] = i
+            fixed_id = widget.property("fixed_id") if widget is not None else None
+            if isinstance(fixed_id, str) and fixed_id:
+                remapped_fixed[fixed_id] = i
         ws.task_tab_by_id = remapped
+        ws.fixed_tab_by_id = remapped_fixed
 
     def on_task_tab_changed(self, index: int):
         task_tabs = self.sender()
         if not isinstance(task_tabs, QTabWidget):
             return
         ws = self._workspace_for_task_tabs(task_tabs)
-        if index <= 0 or not ws:
+        if index < 0 or not ws:
             return
+        current_widget = ws.ui.task_tabs.widget(index)
+        if current_widget is not None:
+            fixed_id = current_widget.property("fixed_id")
+            if isinstance(fixed_id, str) and fixed_id:
+                root = ws.ui.tree.invisibleRootItem()
+                for i in range(root.childCount()):
+                    group = root.child(i)
+                    for j in range(group.childCount()):
+                        child = group.child(j)
+                        kind, obj_id = child.data(0, Qt.UserRole) or (None, None)
+                        if kind == "fixed" and obj_id == fixed_id:
+                            ws.ui.tree.setCurrentItem(child)
+                            return
+
         title = ws.ui.task_tabs.tabText(index)
         matches = [t for t in ws.project.tasks if t.title == title]
         if not matches:
@@ -1533,6 +1679,64 @@ class MainWindow(QMainWindow):
                 if kind == "task" and obj_id == target.id:
                     ws.ui.tree.setCurrentItem(child)
                     return
+
+    def _apply_project_info(self, ws: WorkspaceProject, name: str, path_raw: str, author: str, logo_path: str):
+        if not name:
+            QMessageBox.warning(self, "Project info", "Project name cannot be empty.")
+            return
+        if not path_raw:
+            QMessageBox.warning(self, "Project info", "Project path cannot be empty.")
+            return
+
+        old_dir = ws.project_dir
+        new_dir = Path(path_raw).expanduser()
+        try:
+            old_resolved = old_dir.resolve()
+            new_resolved = new_dir.resolve(strict=False)
+        except Exception as ex:
+            QMessageBox.critical(self, "Project info", f"Invalid path.\n\n{ex}")
+            return
+
+        if old_resolved != new_resolved:
+            if new_dir.exists():
+                QMessageBox.warning(
+                    self,
+                    "Project info",
+                    f"Target path already exists:\n{new_dir}\n\nChoose an empty/new folder path.",
+                )
+                return
+            try:
+                new_dir.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(old_dir), str(new_dir))
+            except Exception as ex:
+                QMessageBox.critical(
+                    self,
+                    "Project info",
+                    f"Cannot move project folder:\n{old_dir}\n\nto\n{new_dir}\n\n{ex}",
+                )
+                return
+            ws.project_dir = new_dir
+            self.recent_projects = [
+                new_resolved if p.resolve() == old_resolved else p for p in self.recent_projects
+            ]
+            self.refresh_recent_list()
+
+        ws.project.name = name
+        ws.project.author = author
+        ws.project.company_logo_path = logo_path
+        try:
+            save_project(ws.project_dir, ws.project)
+        except Exception as ex:
+            QMessageBox.critical(self, "Project info", f"Cannot save project data:\n\n{ex}")
+            return
+
+        tab = next((t for t, v in self.workspace_projects.items() if v is ws), None)
+        if tab is not None:
+            idx = self.workspace_tabs.indexOf(tab)
+            if idx >= 0:
+                self.workspace_tabs.setTabText(idx, ws.project.name)
+        ws.ui.tree.setHeaderLabel(f"Project: {ws.project.name}")
+        QMessageBox.information(self, "Project info", "Project info saved.")
 
     def export_report(self):
         ws = self._current_workspace()

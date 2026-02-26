@@ -33,6 +33,8 @@ class Project:
     name: str = "Nov projekt"
     created_at: str = field(default_factory=_now_iso)
     modified_at: str = field(default_factory=_now_iso)
+    author: str = ""
+    company_logo_path: str = ""
     tasks: List[TaskInstance] = field(default_factory=list)
 
     def touch(self) -> None:
@@ -45,6 +47,8 @@ class Project:
             "name": self.name,
             "created_at": self.created_at,
             "modified_at": self.modified_at,
+            "author": self.author,
+            "company_logo_path": self.company_logo_path,
             "tasks": [
                 {
                     "id": t.id,
@@ -75,6 +79,8 @@ class Project:
             name=d.get("name", "Projekt"),
             created_at=d.get("created_at", _now_iso()),
             modified_at=d.get("modified_at", _now_iso()),
+            author=d.get("author", ""),
+            company_logo_path=d.get("company_logo_path", ""),
             tasks=[],
         )
         for td in d.get("tasks", []):
