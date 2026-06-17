@@ -272,17 +272,23 @@ class ProjectInfoWidget(QWidget):
 
     def __init__(self, project_name: str, project_path: Path, author: str, company_logo_path: str, parent: Optional[QWidget] = None):
         super().__init__(parent)
+        self.setObjectName("contentCard")
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(12)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(14)
 
-        title = QLabel("Project info")
-        title.setObjectName("sectionTitle")
+        title = QLabel("Project Profile")
+        title.setObjectName("pageTitle")
         layout.addWidget(title)
+
+        subtitle = QLabel("Identity, storage, and report metadata")
+        subtitle.setObjectName("mutedLabel")
+        layout.addWidget(subtitle)
 
         form = QFormLayout()
         form.setContentsMargins(0, 0, 0, 0)
-        form.setSpacing(10)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(10)
 
         self.name_edit = QLineEdit(project_name)
         form.addRow("Name", self.name_edit)
@@ -293,6 +299,7 @@ class ProjectInfoWidget(QWidget):
         path_layout.setSpacing(8)
         self.path_edit = QLineEdit(str(project_path))
         self.path_browse_btn = QPushButton("Browse")
+        self.path_browse_btn.setObjectName("secondaryButton")
         self.path_browse_btn.clicked.connect(self._browse_project_path)
         path_layout.addWidget(self.path_edit, 1)
         path_layout.addWidget(self.path_browse_btn, 0)
@@ -307,6 +314,7 @@ class ProjectInfoWidget(QWidget):
         logo_layout.setSpacing(8)
         self.logo_edit = QLineEdit(company_logo_path)
         self.logo_browse_btn = QPushButton("Browse")
+        self.logo_browse_btn.setObjectName("secondaryButton")
         self.logo_browse_btn.clicked.connect(self._browse_logo_path)
         logo_layout.addWidget(self.logo_edit, 1)
         logo_layout.addWidget(self.logo_browse_btn, 0)
@@ -318,6 +326,7 @@ class ProjectInfoWidget(QWidget):
         actions.setContentsMargins(0, 0, 0, 0)
         actions.addStretch(1)
         self.save_btn = QPushButton("Apply")
+        self.save_btn.setObjectName("primaryButton")
         self.save_btn.clicked.connect(self._emit_save)
         actions.addWidget(self.save_btn, 0)
         layout.addLayout(actions)
@@ -546,7 +555,7 @@ class MainWindow(QMainWindow):
         self.new_project_pane_btn.setObjectName("panePlusButton")
         self.new_project_pane_btn.setCursor(Qt.PointingHandCursor)
         self.new_project_pane_btn.setToolTip("New project")
-        self.new_project_pane_btn.setFixedSize(24, 24)
+        self.new_project_pane_btn.setFixedSize(28, 28)
         self.new_project_pane_btn.clicked.connect(self.on_new_project_plus_clicked)
         self.dock_all_btn = QToolButton(self.app_menu_bar)
         self.dock_all_btn.setObjectName("dockAllButton")
@@ -1062,6 +1071,7 @@ class MainWindow(QMainWindow):
 
     def _build_start_tab(self) -> QWidget:
         page = QWidget()
+        page.setObjectName("startPage")
         root = QHBoxLayout(page)
         pane_outer_margin = UI_METRICS["pane_outer_margin"]
         side_panel_padding = UI_METRICS["side_panel_padding"]
@@ -1076,17 +1086,23 @@ class MainWindow(QMainWindow):
         left.setFixedWidth(side_panel_total_width)
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(side_panel_padding, side_panel_padding, side_panel_padding, side_panel_padding)
-        left_layout.setSpacing(10)
+        left_layout.setSpacing(12)
 
-        title = QLabel("Start")
+        title = QLabel("BetonCheck")
         title.setObjectName("startTitle")
         left_layout.addWidget(title)
 
+        subtitle = QLabel("Concrete verification workspace")
+        subtitle.setObjectName("mutedLabel")
+        left_layout.addWidget(subtitle)
+
         new_btn = QPushButton("New project")
+        new_btn.setObjectName("primaryButton")
         new_btn.clicked.connect(self.new_project)
         left_layout.addWidget(new_btn)
 
         open_btn = QPushButton("Open project")
+        open_btn.setObjectName("secondaryButton")
         open_btn.clicked.connect(self.open_project)
         left_layout.addWidget(open_btn)
 
@@ -1094,6 +1110,7 @@ class MainWindow(QMainWindow):
         recent_title.setObjectName("sectionTitle")
         left_layout.addWidget(recent_title)
         self.recent_list = QListWidget()
+        self.recent_list.setObjectName("recentList")
         self.recent_list.setAlternatingRowColors(True)
         self.recent_list.itemDoubleClicked.connect(self.open_recent_project)
         left_layout.addWidget(self.recent_list, 1)
@@ -1104,39 +1121,45 @@ class MainWindow(QMainWindow):
         right.setObjectName("rightPanel")
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(right_panel_padding, right_panel_padding, right_panel_padding, right_panel_padding)
-        right_layout.setSpacing(10)
+        right_layout.setSpacing(14)
 
-        examples_title = QLabel("Example tasks")
-        examples_title.setObjectName("sectionTitle")
-        right_layout.addWidget(examples_title)
+        header = QWidget()
+        header.setObjectName("startHeader")
+        header_layout = QVBoxLayout(header)
+        header_layout.setContentsMargins(18, 16, 18, 16)
+        header_layout.setSpacing(2)
+        examples_title = QLabel("Templates")
+        examples_title.setObjectName("pageTitle")
+        header_layout.addWidget(examples_title)
+        examples_subtitle = QLabel("Calculation starters")
+        examples_subtitle.setObjectName("mutedLabel")
+        header_layout.addWidget(examples_subtitle)
+        right_layout.addWidget(header)
 
         grid_holder = QWidget()
         grid = QGridLayout(grid_holder)
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(12)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(14)
+        grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
 
-        examples = ["Slab - ULS", "Beam - SLS", "Shear slab"]
+        examples = ["Slab - ULS", "Beam - SLS", "Shear slab", "Report set"]
         for i, name in enumerate(examples):
             btn = QPushButton(name)
             btn.setObjectName("exampleCard")
-            btn.setMinimumSize(150, 100)
+            btn.setMinimumSize(170, 112)
             btn.clicked.connect(self.new_project)
             grid.addWidget(btn, i // 4, i % 4)
 
-        for i in range(len(examples), 8):
-            ph = QPushButton("...")
-            ph.setObjectName("exampleCard")
-            ph.setEnabled(False)
-            ph.setMinimumSize(150, 100)
-            grid.addWidget(ph, i // 4, i % 4)
-
-        right_layout.addWidget(grid_holder, 1)
+        right_layout.addWidget(grid_holder)
+        right_layout.addStretch(1)
 
         root.addWidget(right, 1)
         return page
 
     def _create_project_tab(self) -> tuple[QWidget, ProjectUi]:
         page = QWidget()
+        page.setObjectName("projectPage")
         root = QVBoxLayout(page)
         pane_outer_margin = UI_METRICS["pane_outer_margin"]
         side_panel_padding = UI_METRICS["side_panel_padding"]
@@ -1146,11 +1169,62 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(pane_outer_margin, pane_outer_margin, pane_outer_margin, pane_outer_margin)
         root.setSpacing(UI_METRICS["pane_vertical_spacing"])
 
+        header = QWidget()
+        header.setObjectName("workspaceHeader")
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(16, 12, 16, 12)
+        header_layout.setSpacing(10)
+
+        title_block = QVBoxLayout()
+        title_block.setContentsMargins(0, 0, 0, 0)
+        title_block.setSpacing(1)
+        title = QLabel("Project Workspace")
+        title.setObjectName("pageTitle")
+        subtitle = QLabel("Model navigator and calculation tabs")
+        subtitle.setObjectName("mutedLabel")
+        title_block.addWidget(title)
+        title_block.addWidget(subtitle)
+        header_layout.addLayout(title_block, 1)
+
+        save_btn = QPushButton("Save")
+        save_btn.setObjectName("secondaryButton")
+        save_btn.clicked.connect(self.save)
+        add_task_btn = QPushButton("Add task")
+        add_task_btn.setObjectName("primaryButton")
+        add_task_btn.clicked.connect(self.add_task)
+        export_btn = QPushButton("Export PDF")
+        export_btn.setObjectName("secondaryButton")
+        export_btn.clicked.connect(self.export_report)
+        header_layout.addWidget(save_btn, 0)
+        header_layout.addWidget(add_task_btn, 0)
+        header_layout.addWidget(export_btn, 0)
+        root.addWidget(header, 0)
+
         splitter = QSplitter(Qt.Horizontal)
         splitter.setObjectName("projectPaneSplitter")
         splitter.setChildrenCollapsible(False)
         splitter.setHandleWidth(UI_METRICS["pane_gap"])
-        root.addWidget(splitter)
+        root.addWidget(splitter, 1)
+
+        left = QWidget()
+        left.setObjectName("leftPanel")
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(side_panel_padding, side_panel_padding, side_panel_padding, side_panel_padding)
+        left_layout.setSpacing(10)
+
+        nav_title = QLabel("Navigator")
+        nav_title.setObjectName("sectionTitle")
+        left_layout.addWidget(nav_title)
+
+        tree = QTreeWidget()
+        tree.setObjectName("projectTree")
+        tree.setHeaderLabels(["Project:"])
+        tree.setFixedWidth(side_panel_content_width)
+        tree.setAlternatingRowColors(True)
+        tree.itemSelectionChanged.connect(self.on_tree_select)
+        left_layout.addWidget(tree, 1)
+        left.setFixedWidth(side_panel_total_width)
+        splitter.addWidget(left)
 
         right = QWidget()
         right.setObjectName("rightPanel")
@@ -1168,24 +1242,8 @@ class MainWindow(QMainWindow):
         task_tabs.tabBar().tabMoved.connect(self.on_task_tab_moved)
         right_layout.addWidget(task_tabs)
         splitter.addWidget(right)
-
-        left = QWidget()
-        left.setObjectName("leftPanel")
-        left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(side_panel_padding, side_panel_padding, side_panel_padding, side_panel_padding)
-        left_layout.setSpacing(0)
-
-        tree = QTreeWidget()
-        tree.setObjectName("projectTree")
-        tree.setHeaderLabels(["Project:"])
-        tree.setFixedWidth(side_panel_content_width)
-        tree.setAlternatingRowColors(True)
-        tree.itemSelectionChanged.connect(self.on_tree_select)
-        left_layout.addWidget(tree)
-        left.setFixedWidth(side_panel_total_width)
-        splitter.addWidget(left)
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 0)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
 
         return page, ProjectUi(tree=tree, task_tabs=task_tabs)
 
