@@ -4,6 +4,8 @@ from typing import Any, Dict, List
 import math
 
 from .base import TaskMeta
+from .concrete_checks import display_value, report_styles, report_trace, step
+from betoncheck.core.models import result_status
 
 def area_bar_cm2(phi_mm: float) -> float:
     # area in cm2 (phi in mm): A = pi*phi^2/4 (mm2) -> /100 for cm2
@@ -41,6 +43,8 @@ class ShearSlabTask:
         }
 
     def run(self, inputs: Dict[str, Any], chosen_reinf: Dict[str, Any]) -> Dict[str, Any]:
+        inputs = self.default_element_inputs() | inputs
+        chosen_reinf = self.default_chosen_reinf() | chosen_reinf
         # ---- inputs
         b_cm = float(inputs["b_cm"])
         h_cm = float(inputs["h_cm"])
@@ -149,57 +153,74 @@ class ShearSlabTask:
             "ok_spacing": ok_spacing,
             "ok_Asw": ok_Asw,
             "overall_ok": overall_ok,
+            "steps": [
+                step("Statična višina", "d = h − a_s", d_cm, "cm"),
+                step("Notranja ročica", "z = 0,9 × d", z_cm, "cm"),
+                step("Delež vzdolžne armature", "rho_l = Asl / (b × d)", rho_l),
+                step("Tlačna napetost", "sigma_cp = min(NEd / Ac, 0,2 × fcd)", sigma_cp, "MPa"),
+                step("Nosilnost brez strižne armature", "VRd,c = max(0,18/gamma_c × k × (100 × rho_l × fck)^(1/3); vmin) × b × d + 0,15 × sigma_cp × b × d", VRd_c_kN, "kN"),
+                step("Mejna nosilnost tlačne diagonale", "VRd,max = b × z × 0,6 × fcd / (cot theta + tan theta)", VRd_max_kN, "kN"),
+                step("Zahtevana strižna armatura",
+                     "Asw/s = VEd / (z × fywd × cot theta)" if need_shear_reinf else "Asw/s = 0,08 × sqrt(fck) × b × sin(alpha) / fyk",
+                     Asw_s_req_cm2_per_m, "cm²/m"),
+                step("Izbrana strižna armatura", "Asw/s = n × π × φ² / (4 × s)", Asw_s_act_cm2_per_m, "cm²/m"),
+                step("Mejni vzdolžni razmik", "s_max = 0,75 × d × (1 + cot alpha)", sl_max_cm, "cm"),
+            ],
         }
 
     def summarize_status(self, results: Dict[str, Any]) -> str:
         return "OK" if results.get("overall_ok") else "NI OK"
 
     # ---- Reporting (ReportLab flowables)
-    def report_chapter(self, task_title: str, elements: List[Dict[str, Any]]) -> List[Any]:
-        from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
-        from reportlab.lib.styles import getSampleStyleSheet
+    def report_chapter(self, task_title: str, elements: List[Dict[str, Any]], *, include_sketches: bool = False) -> List[Any]:
+        from xml.sax.saxutils import escape
+
         from reportlab.lib import colors
+        from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
-        styles = getSampleStyleSheet()
-        flow = []
-        flow.append(Paragraph(task_title, styles["Heading2"]))
-        flow.append(Paragraph(self.meta.description, styles["BodyText"]))
-        flow.append(Spacer(1, 8))
+        from betoncheck.reporting.element_diagram import numeric, report_element_sketches
 
-        header = [
-            "Element",
-            "VEd [kN]",
-            "VRd,c [kN]",
-            "VRd,max [kN]",
-            "Asw/s req [cm²/m]",
-            "Asw/s dej [cm²/m]",
-            "s [cm]",
-            "Status",
+        styles = report_styles()
+        body = styles["BodyText"]
+        flow = [
+            Paragraph(escape(task_title), styles["Heading2"]),
+            Paragraph(escape(self.meta.description), body),
+            Spacer(1, 8),
         ]
-        rows = [header]
-        for e in elements:
-            inp = e.get("inputs", {})
-            ch = e.get("chosen_reinf", {})
-            res = e.get("results", {})
+
+        columns = (
+            "Element", "VEd [kN]", "VRd,c [kN]", "VRd,max [kN]", "Asw/s p. [cm²/m]",
+            "Asw/s d. [cm²/m]", "s [cm]", "Status",
+        )
+        sources = (
+            ("inputs", "VEd_kN"), ("results", "VRd_c_kN"), ("results", "VRd_max_kN"),
+            ("results", "Asw_s_req_cm2_per_m"), ("results", "Asw_s_act_cm2_per_m"), ("chosen_reinf", "s_cm"),
+        )
+        rows = [[Paragraph(column, body) for column in columns]]
+        for element in elements:
+            name = escape(element.get("name", "Element"))
+            values = [numeric((element.get(group) or {}).get(key)) for group, key in sources]
+            status = result_status(element.get("status", "NEIZVEDENO"), element.get("results"))
             rows.append([
-                e.get("name", ""),
-                f'{inp.get("VEd_kN", ""):.2f}',
-                f'{res.get("VRd_c_kN", float("nan")):.2f}',
-                f'{res.get("VRd_max_kN", float("nan")):.2f}',
-                f'{res.get("Asw_s_req_cm2_per_m", float("nan")):.2f}',
-                f'{res.get("Asw_s_act_cm2_per_m", float("nan")):.2f}',
-                f'{ch.get("s_cm", ""):.2f}',
-                e.get("status", ""),
+                Paragraph(name, body),
+                *[display_value(value, "") if value is not None else "–" for value in values],
+                Paragraph(escape(status), body),
             ])
 
-        t = Table(rows, hAlign="LEFT")
-        t.setStyle(TableStyle([
-            ("BACKGROUND", (0,0), (-1,0), colors.lightgrey),
-            ("GRID", (0,0), (-1,-1), 0.5, colors.grey),
-            ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
-            ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
-            ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.whitesmoke, colors.white]),
+        table = Table(rows, colWidths=(75, 43, 47, 56, 58, 58, 33, 70), repeatRows=1, hAlign="LEFT")
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eaf0f6")),
+            ("LINEBELOW", (0, 0), (-1, 0), 0.5, colors.grey),
+            ("FONTNAME", (0, 0), (-1, -1), body.fontName),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN", (1, 1), (-2, -1), "RIGHT"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f5f7f9")]),
         ]))
-        flow.append(t)
-        flow.append(Spacer(1, 10))
+        flow.extend([table, Spacer(1, 6), Paragraph("p. = potrebna armatura, d. = dejanska armatura", body)])
+        for element in elements:
+            if element.get("results"):
+                flow.append(Paragraph(escape(element.get("name", "Element")), styles["Heading3"]))
+                flow.extend(report_trace(element["results"], "Obstoječi model kontrole striga plošče v BetonChecku."))
+            if include_sketches:
+                flow.extend(report_element_sketches(self, element))
         return flow

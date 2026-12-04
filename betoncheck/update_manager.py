@@ -1,6 +1,9 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
+from pathlib import Path
+import json
+import re
 import datetime as dt
 import requests
 
@@ -103,6 +106,24 @@ class UpdateManager:
                 "last_seen_utc": now.isoformat(),
             })
 
+        return self._version_result(policy, online)
+
+    def check_local_policy(self, path: Path) -> UpdateResult:
+        """Development preview using an explicit checkout file, without changing online state."""
+        try:
+            policy = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            raise UpdateError(f"Lokalne politike različic ni mogoče prebrati: {path}") from exc
+        if not isinstance(policy, dict):
+            raise UpdateError("Lokalna politika različic mora biti objekt JSON.")
+        required = policy.get("min_required_version")
+        latest = policy.get("latest_version", required)
+        if not all(isinstance(value, str) and re.fullmatch(r"v?\d+\.\d+\.\d+", value)
+                   for value in (required, latest)):
+            raise UpdateError("Lokalna politika različic potrebuje veljavno minimalno in zadnjo različico.")
+        return self._version_result(policy, online=False)
+
+    def _version_result(self, policy: dict, online: bool) -> UpdateResult:
         min_req = str(policy.get("min_required_version", "0.0.0"))
         latest = str(policy.get("latest_version", min_req))
 

@@ -12,5 +12,6 @@ python -m nuitka \
   --onefile \
   --assume-yes-for-downloads \
   --enable-plugin=pyside6 \
+  --include-data-dir=betoncheck/reporting/fonts=betoncheck/reporting/fonts \
   --output-filename=BetonCheck \
   run.py

@@ -19,6 +19,7 @@ python -m nuitka ^
   --assume-yes-for-downloads ^
   --windows-console-mode=disable ^
   --enable-plugin=pyside6 ^
+  --include-data-dir=betoncheck/reporting/fonts=betoncheck/reporting/fonts ^
   --output-filename=BetonCheck.exe ^
   run.py
 

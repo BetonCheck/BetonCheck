@@ -23,5 +23,5 @@ class TaskDefinition(Protocol):
     def summarize_status(self, results: Dict[str, Any]) -> str:
         ...
 
-    def report_chapter(self, task_title: str, elements: List[Dict[str, Any]]) -> List[Any]:
+    def report_chapter(self, task_title: str, elements: List[Dict[str, Any]], *, include_sketches: bool = False) -> List[Any]:
         ...

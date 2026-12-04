@@ -1,0 +1,368 @@
+{
+  "version": "0.1.0",
+  "id": "5fc414a2a2a04f7282d6b01c644b1ace",
+  "name": "jfh",
+  "created_at": "2026-12-04T13:59:22",
+  "modified_at": "2026-12-04T14:00:12",
+  "author": "",
+  "company_logo_path": "",
+  "reference": "",
+  "revision": "",
+  "client": "",
+  "report_notes": "",
+  "tasks": [
+    {
+      "id": "b49c2525c4354a6b8d3d1f6b0ef29425",
+      "definition_id": "ec0_combinations",
+      "title": "EN 1990 · Ovojnice kombinacij MSN in MSU",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "4e9a3665a90344229fb40e3e9740fb77",
+          "name": "Element 1",
+          "inputs": {
+            "unit": 1,
+            "method": 1,
+            "G1": 100,
+            "G2": 0,
+            "Q1": 40,
+            "p0_1": 0.7,
+            "p1_1": 0.5,
+            "p2_1": 0.3,
+            "Q2": 20,
+            "p0_2": 0.7,
+            "p1_2": 0.5,
+            "p2_2": 0.3,
+            "Q3": 0,
+            "p0_3": 0.7,
+            "p1_3": 0.5,
+            "p2_3": 0.3,
+            "g_sup": 1.35,
+            "g_inf": 1,
+            "g_q": 1.5,
+            "xi": 0.85
+          },
+          "chosen_reinf": {},
+          "results": {},
+          "status": "NEIZVEDENO"
+        }
+      ]
+    },
+    {
+      "id": "5c8c673a402545fbba114230e46300ec",
+      "definition_id": "uls_reinforcement",
+      "title": "MSN · Potrebna armatura in razporeditev palic",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "1b82e535799e49bca4d5651e690d9f79",
+          "name": "Element 1",
+          "inputs": {
+            "b": 300,
+            "h": 600,
+            "M": 258.07,
+            "N": 0,
+            "phi": 16,
+            "n1": 6,
+            "n2": 0,
+            "gap2": 21,
+            "cover": 30,
+            "link": 10,
+            "dg": 16,
+            "fctm": 3.2,
+            "fck": 35,
+            "gamma_c": 1.5,
+            "alpha_cc": 1,
+            "fyk": 500,
+            "gamma_s": 1.15
+          },
+          "chosen_reinf": {},
+          "results": {},
+          "status": "NEIZVEDENO"
+        }
+      ]
+    },
+    {
+      "id": "d9a40a6063db4eeb90adc421010180a2",
+      "definition_id": "uls_shear_detail",
+      "title": "MSN · Strig nosilca – stremena in razmiki",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "63c26360abe542108adb27a0ec24a90c",
+          "name": "Element 1",
+          "inputs": {
+            "b": 300,
+            "h": 400,
+            "d": 360,
+            "V": 100,
+            "N": 10,
+            "as_long": 339.292,
+            "cot_theta": 1,
+            "alpha": 90,
+            "phi": 8,
+            "legs": 2,
+            "s": 100,
+            "st": 220,
+            "fck": 30,
+            "gamma_c": 1.5,
+            "alpha_cc": 1,
+            "fyk": 500,
+            "gamma_s": 1.15
+          },
+          "chosen_reinf": {},
+          "results": {},
+          "status": "NEIZVEDENO"
+        }
+      ]
+    },
+    {
+      "id": "0585013e17bb49f58336a7078ca4a177",
+      "definition_id": "sls_rect",
+      "title": "MSU · Pravokotni prerez – napetosti in razpoke",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "43a734ca78544083be9ba2f7f78a9cc8",
+          "name": "Element 1",
+          "inputs": {
+            "N": 0,
+            "M": 160,
+            "b": 300,
+            "h": 600,
+            "a": 48,
+            "at": 48,
+            "n": 4,
+            "diameter": 20,
+            "nt": 2,
+            "diameter_top": 16,
+            "side_axis": 38,
+            "ec": 33000,
+            "es": 200000,
+            "fct": 2.9,
+            "fck": 30,
+            "fyk": 500,
+            "kc": 0.45,
+            "ks": 0.8,
+            "kt": 0.4,
+            "wmax": 0.3,
+            "prior": 0
+          },
+          "chosen_reinf": {},
+          "results": {},
+          "status": "NEIZVEDENO"
+        }
+      ]
+    },
+    {
+      "id": "fbaef62f28b64a7b87547132cff405f0",
+      "definition_id": "sls_deflection",
+      "title": "MSU · Račun povesov in pomikov",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "03896bfc669442289400e229f98b2cf2",
+          "name": "Element 1",
+          "inputs": {
+            "span": 6.4,
+            "q": 32.06,
+            "MA": 0,
+            "MB": 0,
+            "b": 300,
+            "h": 600,
+            "a": 48,
+            "at": 48,
+            "n": 4,
+            "diameter": 20,
+            "nt": 2,
+            "diameter_top": 16,
+            "ec": 33000,
+            "es": 200000,
+            "fct": 2.9,
+            "creep": 2.1,
+            "shrinkage": 0.429,
+            "beta": 0.5,
+            "limit_divisor": 300
+          },
+          "chosen_reinf": {},
+          "results": {},
+          "status": "NEIZVEDENO"
+        }
+      ]
+    },
+    {
+      "id": "0e8d50dc590c4bb48b8989d3f0176c4d",
+      "definition_id": "rc_beam",
+      "title": "AB nosilec – upogib in strig",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "efb6255f681a4984bc04b1f3fdb5dd0b",
+          "name": "Element 1",
+          "inputs": {
+            "b": 300,
+            "h": 500,
+            "d": 450,
+            "MEd": 120,
+            "VEd": 95,
+            "As": 1256.64,
+            "Asw": 100.53,
+            "s": 200,
+            "st": 220,
+            "cot_theta": 2,
+            "fywk": 500,
+            "fck": 30,
+            "gamma_c": 1.5,
+            "alpha_cc": 1,
+            "fyk": 500,
+            "gamma_s": 1.15
+          },
+          "chosen_reinf": {},
+          "results": {
+            "checks": [
+              {
+                "label": "Upogib |MEd| / MRd",
+                "demand": 120.0,
+                "limit": 220.98810192816637,
+                "unit": "kNm",
+                "ratio": 0.5430156599064632
+              },
+              {
+                "label": "Najmanjša natezna armatura",
+                "demand": 203.3320643979456,
+                "limit": 1256.64,
+                "unit": "mm²",
+                "ratio": 0.16180613731692894
+              },
+              {
+                "label": "Največja natezna armatura",
+                "demand": 1256.64,
+                "limit": 6000.0,
+                "unit": "mm²",
+                "ratio": 0.20944000000000002
+              },
+              {
+                "label": "Meja modela upogiba x/d",
+                "demand": 0.25294685990338167,
+                "limit": 0.45,
+                "unit": "",
+                "ratio": 0.562104133118626
+              },
+              {
+                "label": "Strig |VEd| / VRd,s (stremena)",
+                "demand": 95.0,
+                "limit": 177.02021739130439,
+                "unit": "kN",
+                "ratio": 0.5366618649552433
+              },
+              {
+                "label": "Strig |VEd| / VRd,max (beton)",
+                "demand": 95.0,
+                "limit": 513.216,
+                "unit": "kN",
+                "ratio": 0.18510724529243047
+              },
+              {
+                "label": "Najmanjša strižna armatura",
+                "demand": 262.9068276024797,
+                "limit": 502.65000000000003,
+                "unit": "mm²/m",
+                "ratio": 0.5230415350690932
+              },
+              {
+                "label": "Vzdolžni razmik stremen",
+                "demand": 200.0,
+                "limit": 337.5,
+                "unit": "mm",
+                "ratio": 0.5925925925925926
+              },
+              {
+                "label": "Prečni razmik krakov stremen",
+                "demand": 220.0,
+                "limit": 337.5,
+                "unit": "mm",
+                "ratio": 0.6518518518518519
+              }
+            ],
+            "details": "Natezna stran spodaj. fcd = 20 MPa, fyd = 434,78 MPa. Pri preseženi meji x/d je prikazana mejna nosilnost računskega modela.",
+            "steps": [
+              {
+                "label": "Projektna trdnost betona",
+                "formula": "fcd = alpha_cc × fck / gamma_c",
+                "value": 20.0,
+                "unit": "MPa"
+              },
+              {
+                "label": "Projektna trdnost jekla",
+                "formula": "fyd = fyk / gamma_s",
+                "value": 434.7826086956522,
+                "unit": "MPa"
+              },
+              {
+                "label": "Globina nevtralne osi",
+                "formula": "x = As × fyd / (0,8 × b × fcd)",
+                "value": 113.82608695652176,
+                "unit": "mm"
+              },
+              {
+                "label": "Omejitev globine v modelu",
+                "formula": "x_mej = d × min(0,45; 0,0035 / (0,0035 + fyd/Es))",
+                "value": 202.5,
+                "unit": "mm"
+              },
+              {
+                "label": "Upogibna nosilnost prereza",
+                "formula": "MRd = 0,8 × x_rač × b × fcd × (d − 0,4 × x_rač), kjer x_rač = min(x; x_mej)",
+                "value": 220.98810192816637,
+                "unit": "kNm"
+              },
+              {
+                "label": "Najmanjša natezna armatura",
+                "formula": "As,min = max(0,26 × fctm/fyk; 0,0013) × b × d",
+                "value": 203.3320643979456,
+                "unit": "mm²"
+              },
+              {
+                "label": "Ročica za strig",
+                "formula": "z = 0,9 × d",
+                "value": 405.0,
+                "unit": "mm"
+              },
+              {
+                "label": "Nosilnost stremen",
+                "formula": "VRd,s = (Asw/s) × z × fywd × cot theta",
+                "value": 177.02021739130439,
+                "unit": "kN"
+              },
+              {
+                "label": "Nosilnost tlačne diagonale",
+                "formula": "VRd,max = b × z × nu × fcd / (cot theta + 1/cot theta)",
+                "value": 513.216,
+                "unit": "kN"
+              },
+              {
+                "label": "Najmanjša strižna armatura",
+                "formula": "(Asw/s)min = 0,08 × sqrt(fck) × b / fywk",
+                "value": 262.9068276024797,
+                "unit": "mm²/m"
+              },
+              {
+                "label": "Vzdolžna meja razmika",
+                "formula": "s_max = 0,75 × d",
+                "value": 337.5,
+                "unit": "mm"
+              },
+              {
+                "label": "Prečna meja razmika",
+                "formula": "st,max = min(0,75 × d, 600 mm)",
+                "value": 337.5,
+                "unit": "mm"
+              }
+            ]
+          },
+          "status": "USTREZA"
+        }
+      ]
+    }
+  ]
+}

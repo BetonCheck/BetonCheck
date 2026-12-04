@@ -1,13 +1,27 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
+from hashlib import sha256
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal
 import uuid
 import json
+import os
+import tempfile
 import datetime as dt
+
+from PySide6.QtCore import QLockFile
 
 def _now_iso() -> str:
     return dt.datetime.now().replace(microsecond=0).isoformat()
+
+RESULT_STATUSES = ("USTREZA", "NE USTREZA", "NEIZVEDENO", "IZRAČUNANO")
+
+
+def result_status(status: str, results: dict) -> str:
+    if not results:
+        return "NEIZVEDENO"
+    return {"OK": "USTREZA", "NI OK": "NE USTREZA"}.get(status, status)
+
 
 @dataclass
 class Element:
@@ -36,6 +50,10 @@ class Project:
     author: str = ""
     company_logo_path: str = ""
     tasks: List[TaskInstance] = field(default_factory=list)
+    reference: str = ""
+    revision: str = ""
+    client: str = ""
+    report_notes: str = ""
 
     def touch(self) -> None:
         self.modified_at = _now_iso()
@@ -49,6 +67,10 @@ class Project:
             "modified_at": self.modified_at,
             "author": self.author,
             "company_logo_path": self.company_logo_path,
+            "reference": self.reference,
+            "revision": self.revision,
+            "client": self.client,
+            "report_notes": self.report_notes,
             "tasks": [
                 {
                     "id": t.id,
@@ -82,6 +104,10 @@ class Project:
             author=d.get("author", ""),
             company_logo_path=d.get("company_logo_path", ""),
             tasks=[],
+            reference=str(d.get("reference") or ""),
+            revision=str(d.get("revision") or ""),
+            client=str(d.get("client") or ""),
+            report_notes=str(d.get("report_notes") or ""),
         )
         for td in d.get("tasks", []):
             t = TaskInstance(
@@ -104,18 +130,75 @@ class Project:
             p.tasks.append(t)
         return p
 
+class ProjectSaveConflict(OSError):
+    """The project file changed, or another application is writing it."""
+
+
 def project_path(project_dir: Path) -> Path:
     return project_dir / "project.json"
 
-def save_project(project_dir: Path, project: Project) -> None:
-    project.touch()
+
+def project_file_revision(project_dir: Path) -> str | None:
+    try:
+        payload = project_path(project_dir).read_bytes()
+    except FileNotFoundError:
+        return None
+    return sha256(payload).hexdigest()
+
+
+def save_project(
+    project_dir: Path, project: Project, *, expected_revision: str | None | Literal[False] = False,
+) -> str:
+    """Save atomically. None expects a new file, and False skips the revision check."""
+    destination = project_path(project_dir)
     project_dir.mkdir(parents=True, exist_ok=True)
-    project_path(project_dir).write_text(
-        json.dumps(project.to_dict(), ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    lock = QLockFile(str(project_dir / ".project.lock"))
+    if not lock.tryLock(0):
+        if lock.error() == QLockFile.PermissionError:
+            raise OSError(f"Mapa projekta ne dovoli pisanja.\n{project_dir}")
+        raise ProjectSaveConflict("Projekt trenutno shranjuje drug proces. Poskusite znova.")
+
+    try:
+        if expected_revision is not False and project_file_revision(project_dir) != expected_revision:
+            raise ProjectSaveConflict(
+                "Datoteka projekta se je med urejanjem spremenila. "
+                "Svoje spremembe lahko shranite v drugo mapo z možnostjo Shrani kot."
+            )
+        updated_at = _now_iso()
+        data = project.to_dict()
+        data["modified_at"] = updated_at
+        revision = write_json_atomically(destination, data)
+        project.modified_at = updated_at
+        return revision
+    finally:
+        lock.unlock()
+
+
+def write_json_atomically(destination: Path, data: Dict[str, Any]) -> str:
+    payload = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=destination.parent,
+            prefix=f".{destination.name}.", suffix=".tmp", delete=False,
+        ) as file:
+            pending = Path(file.name)
+            file.write(payload)
+            file.flush()
+            os.fsync(file.fileno())
+        pending.replace(destination)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
+    return sha256(payload).hexdigest()
+
+
+def load_project_snapshot(project_dir: Path) -> tuple[Project, str]:
+    payload = project_path(project_dir).read_bytes()
+    project = Project.from_dict(json.loads(payload.decode("utf-8-sig")))
+    return project, sha256(payload).hexdigest()
+
 
 def load_project(project_dir: Path) -> Project:
-    p = project_path(project_dir)
-    data = json.loads(p.read_text(encoding="utf-8"))
-    return Project.from_dict(data)
+    return load_project_snapshot(project_dir)[0]
