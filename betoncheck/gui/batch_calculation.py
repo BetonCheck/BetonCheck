@@ -7,8 +7,8 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QProgressBar, Q
 
 from betoncheck.gui.ui_language import localize
 from betoncheck.localization import tr
-from betoncheck.core.calculation import calculate_element
-from betoncheck.core.models import Element, TaskInstance
+from betoncheck.core.calculation import calculate_element, retire_calculation
+from betoncheck.core.models import Element, INVALID, TaskInstance
 from betoncheck.tasks.registry import get as get_task
 
 
@@ -55,9 +55,9 @@ class BatchCalculationDialog(QDialog):
         try:
             calculate_element(get_task(task.definition_id), element)
         except (ValueError, KeyError, ArithmeticError, TypeError) as error:
+            retire_calculation(element, INVALID)
             self.errors.append(f"{tr(task.title)} · {element.name}\n{tr(str(error))}")
-        else:
-            self.completed_task_ids.add(task.id)
+        self.completed_task_ids.add(task.id)
 
         self.processed += 1
         self.progress.setValue(self.processed)

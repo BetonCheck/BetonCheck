@@ -9,7 +9,7 @@ import shutil
 from typing import Optional
 from uuid import uuid4
 
-from PySide6.QtCore import QEvent, QEasingCurve, QPropertyAnimation, QPoint, QPointF, QRect, QSize, Qt, Signal, QTimer
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt, Signal, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QCursor, QGuiApplication, QIcon, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -57,7 +57,9 @@ from betoncheck.gui.export_file import choose_export_path, export_label
 from betoncheck.gui.results_overview import ResultsOverview, search_text
 from betoncheck.gui.shear_slab_widget import ShearSlabWidget
 from betoncheck.gui.styling import UI_METRICS, apply_application_style
-from betoncheck.gui.window_layout import AdaptiveRow, FrameGrip, ProjectPage, WorkspaceTabs, fit_window, saved_bounds, size_dialog
+from betoncheck.gui.window_layout import (
+    AdaptiveRow, FrameResize, ProjectPage, TabActionSpace, WorkspaceTabs, fit_window, saved_bounds, size_dialog,
+)
 from betoncheck.gui.workspace_icons import brand_icon, task_icon, workspace_icon
 from betoncheck.reporting.pdf_report import build_project_report_pdf
 from betoncheck.reporting.report_selection import prepare_report
@@ -129,6 +131,8 @@ class TitleBarControlButton(QToolButton):
 
 
 class CustomTitleBar(QWidget):
+    move_started = Signal()
+
     def __init__(self, window: QMainWindow, title: str):
         super().__init__(window)
         self._window = window
@@ -239,6 +243,7 @@ class CustomTitleBar(QWidget):
             if isinstance(clicked, QToolButton):
                 super().mousePressEvent(event)
                 return
+            self.move_started.emit()
             if self._window.isMaximized():
                 global_pos = event.globalPosition().toPoint()
                 rel_x = event.position().x() / max(1, self.width())
@@ -416,11 +421,16 @@ class ProjectInfoWidget(QWidget):
 
 class DetachableTabBar(QTabBar):
     detach_requested = Signal(int, QPoint, QPoint)
+    layout_changed = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._drag_start_pos = None
         self._drag_index = -1
+
+    def tabLayoutChange(self):
+        super().tabLayoutChange()
+        self.layout_changed.emit()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -468,12 +478,14 @@ class DetachedWorkspaceWindow(QMainWindow):
         self.setWindowFlag(Qt.Window, True)
         self._tab_title = title
         self._dock_in_progress = False
+        self._dock_on_move = False
         self.confirm_close = None
         self.setWindowTitle(f"BetonCheck - {title}")
         size_dialog(self, 1220, 760)
         self._content = content
 
         self._title_bar = CustomTitleBar(self, self.windowTitle())
+        self._title_bar.move_started.connect(self._arm_docking)
         self.setMenuWidget(self._title_bar)
 
         host = QWidget()
@@ -482,7 +494,8 @@ class DetachedWorkspaceWindow(QMainWindow):
         host_layout.setSpacing(6)
         host_layout.addWidget(self._content, 1)
         self.setCentralWidget(host)
-        self.resize_grip = FrameGrip(self)
+        self.frame_resize = FrameResize(self)
+        self.frame_resize.started.connect(self._disarm_docking)
 
         self._dock_btn = QToolButton(self._title_bar)
         self._dock_btn.setObjectName("dockBackButton")
@@ -527,10 +540,16 @@ class DetachedWorkspaceWindow(QMainWindow):
         parent = self.parent()
         if parent is None or not hasattr(parent, "is_point_over_workspace_tabbar"):
             return
-        if self._dock_in_progress:
+        if self._dock_in_progress or not self._dock_on_move:
             return
         if parent.is_point_over_workspace_tabbar(QCursor.pos()):
             self.request_dock()
+
+    def _arm_docking(self):
+        self._dock_on_move = True
+
+    def _disarm_docking(self):
+        self._dock_on_move = False
 
 class NewProjectDialog(QDialog):
     def __init__(self, parent: Optional[QWidget] = None):
@@ -622,12 +641,23 @@ class MainWindow(QMainWindow):
         self.workspace_tabs.setMovable(True)
         self.workspace_tabs.tabCloseRequested.connect(self.on_workspace_tab_close)
         self.workspace_tabs.tabBarDoubleClicked.connect(self.on_workspace_tab_double_click)
-        self.new_project_pane_btn = QPushButton("+")
+        self.new_project_pane_btn = QToolButton(self.workspace_tabs)
         self.new_project_pane_btn.setObjectName("panePlusButton")
         self.new_project_pane_btn.setCursor(Qt.PointingHandCursor)
-        localize(self.new_project_pane_btn, "Nov projekt", "setToolTip")
-        self.new_project_pane_btn.setFixedSize(28, 28)
-        self.new_project_pane_btn.clicked.connect(self.on_new_project_plus_clicked)
+        self.new_project_pane_btn.setIcon(workspace_icon("plus"))
+        self.new_project_pane_btn.setIconSize(QSize(20, 20))
+        localize(self.new_project_pane_btn, "Nov ali obstoječi projekt", "setToolTip")
+        localize(self.new_project_pane_btn, "Nov ali obstoječi projekt", "setAccessibleName")
+        self.project_tab_menu = QMenu(self.new_project_pane_btn)
+        self.project_tab_menu.setObjectName("projectTabMenu")
+        new_project_action = localize(self.project_tab_menu.addAction(workspace_icon("add"), ""), "Nov projekt")
+        new_project_action.triggered.connect(lambda: self.new_project_with_tasks((), show_dialog=True))
+        open_project_action = localize(self.project_tab_menu.addAction(workspace_icon("open"), ""), "Odpri obstoječi projekt")
+        open_project_action.triggered.connect(self.open_project)
+        self.new_project_pane_btn.setMenu(self.project_tab_menu)
+        self.new_project_pane_btn.setPopupMode(QToolButton.InstantPopup)
+        self._plus_space = TabActionSpace(self.workspace_tabs)
+        self.workspace_tabs.setCornerWidget(self._plus_space, Qt.TopRightCorner)
         self.dock_all_btn = QToolButton(self.app_menu_bar)
         self.dock_all_btn.setObjectName("dockAllButton")
         self.dock_all_btn.setAutoRaise(True)
@@ -641,11 +671,11 @@ class MainWindow(QMainWindow):
         self._tab_rename_editor: Optional[QLineEdit] = None
         self._tab_rename_index: int = -1
         self._tab_rename_old_name: str = ""
-        self.new_project_pane_btn.setParent(self.workspace_tabs)
         self.workspace_tabs.tabBar().installEventFilter(self)
         self.workspace_tabs.tabBar().tabMoved.connect(lambda *_: self._position_tabbar_buttons())
+        workspace_bar.layout_changed.connect(self._position_tabbar_buttons, Qt.QueuedConnection)
         self.setCentralWidget(self.workspace_tabs)
-        self.resize_grip = FrameGrip(self)
+        self.frame_resize = FrameResize(self)
 
         self.start_tab = self._build_start_tab()
         localize_tab(self.workspace_tabs, self.start_tab, "Začetek", workspace_icon("home"))
@@ -673,25 +703,6 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._position_tabbar_buttons()
-
-    def on_new_project_plus_clicked(self):
-        base = self.new_project_pane_btn.geometry()
-        shrink_w = max(2, int(base.width() * 0.08))
-        shrink_h = max(2, int(base.height() * 0.08))
-        small = QRect(
-            base.x() + shrink_w // 2,
-            base.y() + shrink_h // 2,
-            base.width() - shrink_w,
-            base.height() - shrink_h,
-        )
-        self._plus_anim = QPropertyAnimation(self.new_project_pane_btn, b"geometry", self)
-        self._plus_anim.setDuration(120)
-        self._plus_anim.setEasingCurve(QEasingCurve.OutCubic)
-        self._plus_anim.setKeyValueAt(0.0, base)
-        self._plus_anim.setKeyValueAt(0.45, small)
-        self._plus_anim.setKeyValueAt(1.0, base)
-        self._plus_anim.finished.connect(self.new_project)
-        self._plus_anim.start()
 
     def eventFilter(self, obj, event):
         if obj is self._tab_rename_editor and event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape:
@@ -772,19 +783,21 @@ class MainWindow(QMainWindow):
 
     def _position_tabbar_buttons(self):
         bar = self.workspace_tabs.tabBar()
-        if bar is None:
-            return
-
         last_tab_index = self.workspace_tabs.count() - 1
+        size = max(32, bar.tabRect(last_tab_index).height())
+        if self.new_project_pane_btn.width() != size:
+            self.new_project_pane_btn.setFixedSize(size, size)
+            self._plus_space.setFixedSize(size + 2, size)
         if last_tab_index >= 0:
             last_rect = bar.tabRect(last_tab_index)
-            x = bar.x() + last_rect.right() + 6
+            x = bar.x() + last_rect.right() + 1
+            if any(button.isVisible() for button in bar.findChildren(QToolButton, options=Qt.FindDirectChildrenOnly)):
+                x = bar.geometry().right() + 1
         else:
-            x = bar.x() + 8
-        max_x = max(bar.x() + 8, self.workspace_tabs.width() - (self.new_project_pane_btn.width() + 8))
-        x = min(x, max_x)
+            x = bar.x()
+        x = min(x, self.workspace_tabs.width() - size)
 
-        y = bar.y() + max(0, (bar.height() - self.new_project_pane_btn.height()) // 2)
+        y = bar.y() + (bar.height() - size) // 2 if last_tab_index >= 0 else self._plus_space.y()
         self.new_project_pane_btn.move(x, y)
         self.new_project_pane_btn.raise_()
 
@@ -1456,6 +1469,7 @@ class MainWindow(QMainWindow):
         if continue_move:
             wh = detached.windowHandle()
             if wh is not None and hasattr(wh, "startSystemMove"):
+                detached._arm_docking()
                 wh.startSystemMove()
         self.detached_workspace_tabs[widget] = detached
         self._position_tabbar_buttons()
@@ -1504,12 +1518,21 @@ class MainWindow(QMainWindow):
                 return tab
         return None
 
+    def _activate_open_project(self, project_dir: Path) -> bool:
+        tab = self._find_open_project_tab_by_dir(project_dir)
+        if tab is None:
+            return False
+        if detached := self.detached_workspace_tabs.get(tab):
+            detached.setWindowState(detached.windowState() & ~Qt.WindowMinimized)
+            detached.show()
+            detached.raise_()
+            detached.activateWindow()
+        else:
+            self.workspace_tabs.setCurrentWidget(tab)
+        return True
+
     def open_project_in_workspace(self, project_dir: Path, project: Project, disk_revision: str | None = None):
-        existing_tab = self._find_open_project_tab_by_dir(project_dir)
-        if existing_tab is not None:
-            idx = self.workspace_tabs.indexOf(existing_tab)
-            if idx >= 0:
-                self.workspace_tabs.setCurrentIndex(idx)
+        if self._activate_open_project(project_dir):
             return
 
         tab, ui = self._create_project_tab()
@@ -1530,8 +1553,8 @@ class MainWindow(QMainWindow):
     def new_project(self):
         self.new_project_with_tasks(())
 
-    def new_project_with_tasks(self, task_ids):
-        if self.default_project_root is not None:
+    def new_project_with_tasks(self, task_ids, *, show_dialog=False):
+        if self.default_project_root is not None and not show_dialog:
             root = self.default_project_root
             try:
                 root.mkdir(parents=True, exist_ok=True)
@@ -1544,6 +1567,8 @@ class MainWindow(QMainWindow):
             return
 
         dlg = NewProjectDialog(self)
+        if self.default_project_root is not None:
+            dlg.path_edit.setText(str(self.default_project_root))
         if dlg.exec() != QDialog.Accepted:
             return
 
@@ -1595,10 +1620,15 @@ class MainWindow(QMainWindow):
         self.open_project_in_workspace(project_dir, project, revision)
 
     def open_project(self):
-        d = QFileDialog.getExistingDirectory(self, tr("Odpri mapo projekta"))
-        if not d:
-            return
-        self._open_project_path(Path(d))
+        current = self._current_workspace()
+        directory = current.project_dir.parent if current is not None else self.default_project_root
+        if directory is None and self.recent_projects:
+            directory = self.recent_projects[0].parent
+        selected = QFileDialog.getExistingDirectory(
+            self, tr("Odpri mapo projekta"), str(directory) if directory is not None else "",
+        )
+        if selected:
+            self._open_project_path(Path(selected))
 
     def open_example(self):
         idx = self.workspace_tabs.indexOf(self.start_tab)
@@ -1609,8 +1639,13 @@ class MainWindow(QMainWindow):
             self.workspace_tabs.setCurrentIndex(idx)
 
     def _open_project_path(self, project_path: Path):
+        if self._activate_open_project(project_path):
+            return
         try:
             project, revision = load_project_snapshot(project_path)
+        except FileNotFoundError:
+            QMessageBox.warning(self, "BetonCheck", tr("Izbrana mapa ne vsebuje projekta BetonCheck."))
+            return
         except Exception as ex:
             QMessageBox.critical(self, "Error", tr(f"Projekta ni mogoče odpreti. {ex}"))
             return
@@ -2064,6 +2099,7 @@ class MainWindow(QMainWindow):
         elif fixed_id == "results_overview":
             w = ResultsOverview(ws.project)
             w.open_element.connect(lambda task_id, element_id: self.open_result(task_id, element_id, ws))
+            w.open_warning.connect(lambda task_id, element_id: self.open_result(task_id, element_id, ws, inspect=True))
             w.export_requested.connect(lambda: self.export_workspace_report(ws))
             w.calculate_requested.connect(lambda element_ids: self._calculate_pending(ws, w, element_ids))
             tab_title, icon = "Pregled kontrol", "chart"
@@ -2091,10 +2127,15 @@ class MainWindow(QMainWindow):
         self._update_task_tab_mobility(ws)
 
     def _calculate_pending(self, ws: WorkspaceProject, overview: ResultsOverview, selected: list[tuple[str, str]]):
+        from betoncheck.core.calculation import current_status
+        from betoncheck.core.models import RECALCULABLE_STATUSES
+
         selected_ids = set(selected)
+        definitions = all_tasks()
         pending = [
             (task, element) for task in ws.project.tasks for element in task.elements
-            if (task.id, element.id) in selected_ids and not element.results
+            if (task.id, element.id) in selected_ids
+            and current_status(definitions.get(task.definition_id), element) in RECALCULABLE_STATUSES
         ]
         if not pending:
             return
@@ -2125,7 +2166,8 @@ class MainWindow(QMainWindow):
         result.deleteLater()
         dialog.deleteLater()
 
-    def open_result(self, task_id: str, element_id: str, ws: WorkspaceProject):
+    def open_result(self, task_id: str, element_id: str, ws: WorkspaceProject, *, inspect=False):
+        previous = ws.ui.task_tabs.currentWidget()
         self.open_task(task_id, ws)
         widget = ws.ui.task_tabs.currentWidget()
         if isinstance(widget, (ConcreteCheckWidget, ShearSlabWidget)):
@@ -2133,7 +2175,17 @@ class MainWindow(QMainWindow):
                 if element.id == element_id:
                     widget.elements.setCurrentIndex(index)
                     widget.show_results()
+                    if inspect:
+                        widget.open_governing_context()
+                        widget.inspection.return_to = lambda: self._return_to_tab(ws.ui.task_tabs, previous)
                     break
+
+    @staticmethod
+    def _return_to_tab(tabs, page):
+        for index in range(tabs.count()):
+            if tabs.widget(index) is page:
+                tabs.setCurrentIndex(index)
+                break
 
     def open_task(self, task_instance_id: str, ws: WorkspaceProject):
         self._rebuild_task_tab_index(ws)

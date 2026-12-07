@@ -42,3 +42,16 @@ Računske enačbe in merila kontrol so enaki kot pred temi cikli.
 - Izbira jezika neposredno posodobi odprta okna in panele. Preklop ohrani vnos, izbiro, zgodovino razveljavitev, prikazani PDF in njegov jezik.
 - Zavihki imajo jasnejše aktivno stanje. Projektno drevo, zavihki in knjižnica kontrol uporabljajo ikone za obliko prereza ali vrsto kontrole.
 - Dodan je regresijski preizkus za preklop iz slovenščine v angleščino in nazaj na že odprtem projektu.
+
+### Cikel 7 · Zanesljivost rezultata in zavihki
+
+- **R01**. Stara kontrola plošče uporablja skupen izračun striga z osnovno vejo EC2 (6.6N), (6.9) oziroma (6.14) in absolutno vrednostjo prečne sile. Stari ključ in enote obrazca ostanejo berljivi. Dolžine `b_cm`, `h_cm`, `a_s_tension_cm`, `s_cm` ter novi `st_cm` se za izračun pomnožijo z 10, `Asl_cm2` s 100, sile ostanejo v kN. `theta_deg` se pretvori v cot θ, obseg je 1–2,5. Manjkajoči `st_cm` pomeni nepopolno kontrolo, dokazana prekoračitev pa se še vedno izpiše kot neuspeh. Pri ±750 kN je meja 711,3744 kN (105,43 %). Računska podlaga vključuje SIST EN 1992-1-1:2005/A101:2006 in predpostavko neprednapetega prereza. [Primeri EC2 JRC](https://publications.jrc.ec.europa.eu/repository/handle/JRC89037)
+- **R02**. Rezultat vsebuje revizijo metode in zgoščeni vrednosti normaliziranih vhodov ter izračunanih vrednosti. Branje starega ali spremenjenega projekta pokaže potrebo po ponovnem izračunu. Prejšnje vrednosti so na voljo pod **Možnosti → Prejšnji rezultat …**. Test R02 pri spremembi 90 → 250 kNm po ponovnem računu dobi 163,87 % izkoriščenosti betona in 133,52 % izkoriščenosti meje razpok. Pri spremembi algoritma posodobi `METHOD_REVISIONS` v `core/calculation.py`.
+- **R03/R04**. Vključene in izključene kontrole se presojajo z istimi kodami. Pri VEd = 100 kN se izpis ločeno odzove na izključitev poglavja ali elementa. Neznan modul ohrani zapis v projektu in dobi opozorilo v poročilu. Preverjeni so pregled, predogled in izvoz v slovenščini in angleščini.
+- **Zavihki**. Skupni Qt slog poenoti tri ravni zavihkov na 32 logičnih pik. Skupni gumb za zapiranje v projektnih zavihkih rezervira štiri dodatne pike desnega odmika. Test preveri, da po preurejanju zavihkov križec še vedno zapre pravi zavihek.
+
+### Cikel 8 · Neposreden pogled opozorila in izbor slik v poročilu
+
+- Klik na status opozorila, merodajno vrstico ali status v pregledu projekta prikaže dejansko računsko zahtevo, mejo in pripadajoče korake. Obrazec in skica se osredotočita na povezan vnos oziroma območje prikaza. Pri kompaktni postavitvi sta na voljo gumba za vnos in skico. **Nazaj** obnovi prejšnji pogled tudi iz projektnega pregleda. Izračun je dosegljiv s tipkovnico. Kjer ni veljavne geometrije, program prikaže vhodno omejitev in omogoči popravek vnosa.
+- **Vključi diagrame N–M** je ločena projektna nastavitev neodvisna od **Vključi skice elementov**. V standardnih in podrobnih poglavjih je mogoče izbrati obe, eno ali nobene. Povzetek ostaja brez slik. Starejši projekti brez nove nastavitve privzeto obdržijo vključene diagrame. Primerjali smo predogled in izvoženi PDF za 16 kombinacij obeh stikal, ravni in jezikov.
+- Gumb **+** ima enako višino kot zavihki, simetrično ikono in isti vizualni slog normalnega, hover in pritisnjenega stanja. Pri polni vrstici prostor zanj rezervira Qt, da ostanejo puščice za pomikanje dostopne.

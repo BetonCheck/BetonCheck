@@ -1,6 +1,39 @@
 """English catalog. Slovenian source strings are the stable lookup keys."""
 
 ENGLISH = {
+    "Nov ali obstoječi projekt": "New or existing project",
+    "Odpri obstoječi projekt": "Open existing project",
+    "Izbrana mapa ne vsebuje projekta BetonCheck.": "The selected folder does not contain a BetonCheck project.",
+    "Politika različic mora biti objekt JSON.": "The version policy must be a JSON object.",
+    "Politika različic potrebuje veljavno minimalno in zadnjo različico.":
+        "The version policy requires valid minimum and latest versions.",
+    "Spletna politika različic je vrnila HTTP {status}.": "The online version policy returned HTTP {status}.",
+    "Spletna politika različic ni dosegljiva in za ta naslov ni veljavnega predpomnilnika.":
+        "The online version policy is unavailable and there is no valid cached policy for this address.",
+    "Spletna politika ni dosegljiva. Uporabljena je zadnja veljavna politika različic.":
+        "The online policy is unavailable. The last valid version policy is in use.",
+    "Vključi diagrame N–M": "Include N–M diagrams",
+    "Pokaži vnos": "Show input",
+    "Pokaži na skici": "Show on sketch",
+    "Pokaži formulo, vnos in skico": "Show formula, input and sketch",
+    "Nazaj": "Back",
+    "Diagrami N–M v standardnih in podrobnih poglavjih": "N–M diagrams in standard and detailed chapters",
+    "Vnesena kombinacija · M = {moment} · N = {normal}": "Applied load combination · M = {moment} · N = {normal}",
+    "PONOVNI IZRAČUN": "RECALCULATE",
+    "NEVELJAVEN RAČUN": "INVALID CALCULATION",
+    "NEPOPOLNA KONTROLA": "INCOMPLETE CHECK",
+    "NEPODPRTA KONTROLA": "UNSUPPORTED CHECK",
+    "Ni podan": "Not specified",
+    "Zapri zavihek": "Close tab",
+    "Prejšnji rezultat …": "Previous result …",
+    "Zgodovinski rezultat": "Historical result",
+    "Zgodovinski zapis. Za trenutne vhode ponovno izvedite kontrolo.":
+        "Historical record. Recalculate for the current inputs.",
+    "Za objavo rezultata ponovno izvedite kontrolo.": "Recalculate the check to publish its result.",
+    "Trenutna izdaja ne podpira teh kontrol: {controls}.": "This version does not support these checks: {controls}.",
+    "Med izpuščenimi elementi jih {count} nima veljavnega izračuna.":
+        "Omitted elements without a valid calculation: {count}.",
+    " · brez veljavnega izračuna: {count}": " · without a valid calculation: {count}",
     "BetonCheck · razvojni zagon": "BetonCheck · development mode",
     "Diagram N–M": "N–M diagram",
     "Monitor": "Display",

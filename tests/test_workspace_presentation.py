@@ -8,13 +8,15 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QIODevice, QRect
 from PySide6.QtPdf import QPdfDocument
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QTabBar, QTabWidget, QToolButton, QWidget
 
 from betoncheck.core.calculation import calculate_element
 from betoncheck.core.models import Element, Project, TaskInstance
 from betoncheck.gui.main_window import MainWindow
 from betoncheck.gui.results_overview import ResultsOverview
-from betoncheck.gui.window_layout import fit_window, saved_bounds
+from betoncheck.gui.styling import apply_application_style
+from betoncheck.gui.window_layout import WorkspaceTabs, fit_window, saved_bounds
+from betoncheck.gui.workspace_icons import workspace_icon
 from betoncheck.localization import set_ui_language, tr
 from betoncheck.reporting.pdf_report import build_project_report_pdf
 from betoncheck.reporting.report_selection import prepare_report
@@ -45,6 +47,39 @@ class WorkspacePresentationTests(unittest.TestCase):
     def setUp(self):
         set_ui_language("sl")
         self.addCleanup(set_ui_language, "sl")
+
+    def test_tab_geometry_and_close_after_reordering(self):
+        apply_application_style(self.app)
+        heights = set()
+        for position in (QTabWidget.North, QTabWidget.South):
+            tabs = WorkspaceTabs()
+            self.addCleanup(tabs.close)
+            tabs.setTabPosition(position)
+            tabs.setTabsClosable(True)
+            first, second = QWidget(), QWidget()
+            tabs.addTab(first, workspace_icon("home"), "Začetek")
+            tabs.addTab(second, workspace_icon("navigator"), "Projekt")
+            tabs.resize(420, 120)
+            tabs.show()
+            self.app.processEvents()
+            bar = tabs.tabBar()
+            gaps = set()
+            for index in range(2):
+                rect = bar.tabRect(index)
+                slot = bar.tabButton(index, QTabBar.RightSide)
+                button = slot.findChild(QToolButton, "tabCloseButton")
+                heights.add(rect.height())
+                gaps.add(rect.right() - (slot.x() + button.geometry().right()))
+                self.assertLessEqual(abs(rect.center().y() - (slot.y() + button.geometry().center().y())), 1)
+            self.assertEqual(len(gaps), 1)
+            self.assertGreaterEqual(next(iter(gaps)), 5)
+            close = bar.tabButton(0, QTabBar.RightSide).findChild(QToolButton, "tabCloseButton")
+            closed = []
+            tabs.tabCloseRequested.connect(lambda index: closed.append(tabs.widget(index)))
+            bar.moveTab(0, 1)
+            close.click()
+            self.assertEqual(closed, [first])
+        self.assertEqual(heights, {32})
 
     def test_workspace_open_saves_geometry_language_and_panel_widths(self):
         with TemporaryDirectory() as directory:

@@ -10,7 +10,7 @@ from PySide6.QtPdf import QPdfDocument
 from PySide6.QtWidgets import QApplication
 
 from betoncheck.core.calculation import calculate_element
-from betoncheck.core.models import Element, Project, TaskInstance
+from betoncheck.core.models import Element, INVALID, Project, TaskInstance
 from betoncheck.gui.concrete_check_widget import ConcreteCheckWidget
 from betoncheck.gui.report_editor import ReportEditor
 from betoncheck.localization import set_ui_language, tr
@@ -43,7 +43,7 @@ class EngineeringLocalizationTests(unittest.TestCase):
             widget = ConcreteCheckWidget(task, definition)
             widget.run_calc()
             self.assertIn(phrase, widget.status.text())
-            self.assertEqual(element.status, "NEIZVEDENO")
+            self.assertEqual(element.status, INVALID)
             self.assertEqual(widget.invalid_field.objectName(), "b")
             widget.close()
         set_ui_language("en")

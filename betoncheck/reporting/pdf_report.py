@@ -13,7 +13,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import Flowable, Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from betoncheck.core.models import RESULT_STATUSES
+from betoncheck.core.models import INCOMPLETE, INVALID, RESULT_STATUSES, STALE, UNSUPPORTED
 from betoncheck.localization import report_language, report_tr
 from betoncheck.reporting.compact_report import (
     ACCENT, MUTED, REPORT_WIDTH, RULE, checks_for, compact_chapter, element_status,
@@ -21,7 +21,8 @@ from betoncheck.reporting.compact_report import (
 )
 from betoncheck.reporting.element_diagram import element_views
 from betoncheck.tasks.concrete_checks import CHECK_SCOPE, display_ratio, report_font_name
-from betoncheck.tasks.registry import get as get_task
+from betoncheck.core.calculation import publish_record
+from betoncheck.tasks.registry import all_tasks
 
 
 class ChapterBookmark(Flowable):
@@ -98,6 +99,8 @@ def build_project_report_pdf(
 
 
 def _build_project_report_pdf(out_path: Path, project_dict: dict, include_sketches: bool, detailed: bool) -> None:
+    config = project_dict.get("report_configuration") or {}
+    include_interaction = project_dict.get("report_interaction_diagrams", config.get("interaction_diagrams", True))
     styles = report_type_styles()
     project_name = str(project_dict.get("name") or report_tr("Projekt"))
     author = str(project_dict.get("author") or "")
@@ -148,34 +151,40 @@ def _build_project_report_pdf(out_path: Path, project_dict: dict, include_sketch
     rows = [[para(report_tr(heading), styles["headcell"]) for heading in headings]]
     total = Counter()
     chapters = []
+    definitions = all_tasks()
+    unsupported = []
     for index, task in enumerate(tasks, 1):
-        definition = get_task(task["definition_id"])
-        title = report_tr(task.get("title") or definition.meta.name)
-        elements = task.get("elements") or []
-        counts = Counter(element_status(definition, element) for element in elements)
+        definition = definitions.get(task["definition_id"])
+        title = report_tr(task.get("title") or (definition.meta.name if definition else task["definition_id"]))
+        elements = [publish_record(definition, element) for element in task.get("elements", [])]
+        counts = Counter(element["status"] for element in elements)
+        if definition is None:
+            unsupported.append(title)
         total.update(counts)
-        worst = governing_check([row for element in elements for row in checks_for(definition, element)])
-        status = next((name for name in ("NE USTREZA", "NEIZVEDENO", "USTREZA", "IZRAČUNANO") if counts[name]), "NEIZVEDENO")
+        worst = governing_check([row for element in elements for row in checks_for(element)])
+        priority = ("NE USTREZA", INVALID, STALE, INCOMPLETE, "NEIZVEDENO", "USTREZA", "IZRAČUNANO")
+        status = next((name for name in priority if counts[name]), "NEIZVEDENO") if definition else UNSUPPORTED
         destination = f"kontrola-{index}"
         level = task.get("report_level", "detailed" if detailed else "standard")
         heading = f"{index:02d}  {escape(title)}"
-        if level != "summary":
+        if level != "summary" and definition:
             heading = f'<link href="#{destination}" color="{ACCENT.hexval()}">{heading}</link>'
         title_link = Paragraph(heading, styles["cell"])
         ratio = "–" if worst is None else display_ratio(worst["ratio"]) if isfinite(worst["ratio"]) else "∞"
         rows.append([title_link, para(str(len(elements)), styles["cell"]), para(ratio, styles["cell"]),
                      status_badge(status, styles["cell"])])
         bookmark = ChapterBookmark(destination, title)
-        if level == "summary":
+        if level == "summary" or definition is None:
             continue
         if level == "detailed":
-            chapter = (
-                definition.report_chapter(title, elements, include_sketches=True)
-                if include_sketches and element_views(definition.meta.id) else definition.report_chapter(title, elements)
+            chapter = definition.report_chapter(
+                title, elements, include_sketches=include_sketches and bool(element_views(definition.meta.id)),
+                include_interaction=include_interaction,
             )
             chapters.extend([PageBreak(), bookmark, *chapter])
         else:
-            chapters.extend(compact_chapter(definition, title, elements, include_sketches, styles, index, bookmark))
+            chapters.extend(compact_chapter(definition, title, elements, include_sketches, include_interaction,
+                                            styles, index, bookmark))
 
     if tasks:
         flow.append(formatted_table(rows, [248, 64, 89, 82]))
@@ -186,6 +195,9 @@ def _build_project_report_pdf(out_path: Path, project_dict: dict, include_sketch
         ])
     else:
         flow.append(para(report_tr("V poročilo ni vključena nobena kontrola."), styles["body"]))
+    if unsupported:
+        message = report_tr("Trenutna izdaja ne podpira teh kontrol: {controls}.", controls=", ".join(unsupported))
+        flow.extend([Spacer(1, 5), para(message, styles["body"])])
     omitted_chapters = project_dict.get("omitted_chapters", 0)
     omitted_elements = project_dict.get("omitted_elements", 0)
     if omitted_chapters or omitted_elements:
@@ -196,6 +208,9 @@ def _build_project_report_pdf(out_path: Path, project_dict: dict, include_sketch
         if omitted_failures:
             flow.append(para(report_tr("Med izpuščenimi elementi jih {count} ne ustreza kontroli.",
                                        count=omitted_failures), styles["body"]))
+        if omitted_pending := project_dict.get("omitted_pending", 0):
+            flow.append(para(report_tr("Med izpuščenimi elementi jih {count} nima veljavnega izračuna.",
+                                       count=omitted_pending), styles["body"]))
     flow.extend([Spacer(1, 5), para(report_tr(CHECK_SCOPE), styles["caption"]), Spacer(1, 15), *chapters])
 
     with TemporaryDirectory(prefix=".betoncheck-pdf-", dir=out_path.parent) as temp_dir:

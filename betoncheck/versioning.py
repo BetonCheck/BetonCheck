@@ -4,12 +4,9 @@ import re
 
 APP_VERSION = "1.0.0"
 
-# Online version policy URL (recommended: raw GitHub JSON file)
-# Override with env var BETONCHECK_VERSION_URL.
-VERSION_CHECK_URL = os.environ.get(
-    "BETONCHECK_VERSION_URL",
-    "https://raw.githubusercontent.com/BetonCheck/BetonCheck/main/version_policy.json"
-)
+# A managed installation provides its own policy endpoint. A standard release
+# carries its own baseline and can open projects without a remote dependency.
+VERSION_CHECK_URL = os.environ.get("BETONCHECK_VERSION_URL", "").strip()
 
 _semver_re = re.compile(r"^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?")
 

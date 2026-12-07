@@ -15,9 +15,11 @@ from PySide6.QtWidgets import (
 
 from betoncheck.gui.ui_language import localize, localize_item
 from betoncheck.localization import tr
-from betoncheck.core.models import Project, RESULT_STATUSES, result_status
+from betoncheck.core.calculation import visible_element
+from betoncheck.core.models import FAIL, INCOMPLETE, Project, RECALCULABLE_STATUSES, RESULT_STATUSES
 from betoncheck.gui.export_file import choose_export_path, save_export
 from betoncheck.tasks.concrete_checks import display_ratio
+from betoncheck.tasks.registry import all_tasks
 
 
 def search_text(value: str) -> str:
@@ -44,6 +46,11 @@ class ResultItem(QTreeWidgetItem):
         self.setToolTip(0, f"{row.task_title}\n{report}")
         self.setToolTip(1, row.element_name)
         self.setToolTip(3, ratio_text)
+        if row.status in (FAIL, INCOMPLETE):
+            font = self.font(2)
+            font.setUnderline(True)
+            self.setFont(2, font)
+            self.setToolTip(2, tr("Pokaži formulo, vnos in skico"))
         self.setTextAlignment(3, Qt.AlignRight | Qt.AlignVCenter)
 
     def __lt__(self, other):
@@ -81,6 +88,7 @@ def results_csv(rows: list[ResultRow]) -> bytes:
 
 class ResultsOverview(QWidget):
     open_element = Signal(str, str)
+    open_warning = Signal(str, str)
     export_requested = Signal()
     calculate_requested = Signal(list)
 
@@ -159,7 +167,8 @@ class ResultsOverview(QWidget):
         self.table.itemSelectionChanged.connect(
             lambda: self.open_button.setEnabled(self.table.currentItem() is not None)
         )
-        self.table.itemActivated.connect(lambda *_: self.open_selected())
+        self.table.itemClicked.connect(self.inspect_status)
+        self.table.itemActivated.connect(self.activate_result)
         root.addWidget(self.table, 1)
         self.refresh()
 
@@ -183,11 +192,13 @@ class ResultsOverview(QWidget):
         chapters = self.project.report_configuration.get("chapters", {})
         items = []
         current = None
+        definitions = all_tasks()
         for task in self.project.tasks:
             title = search_text(f"{task.title} {tr(task.title)}")
             excluded = set(chapters.get(task.id, {}).get("excluded_elements", ()))
             for element in task.elements:
-                status = result_status(element.status, element.results)
+                element = visible_element(definitions.get(task.definition_id), element)
+                status = element.status
                 counts[status] += 1
                 if status_filter is not None and status != status_filter:
                     continue
@@ -209,15 +220,15 @@ class ResultsOverview(QWidget):
 
         self.summary.setText(
             tr("Prikazano {shown} od {total} elementov", shown=len(items), total=counts.total()) + "\n"
-            + " · ".join(f"{tr(status)}\u00a0{counts[status]}" for status in RESULT_STATUSES)
+            + " · ".join(f"{tr(status)}\u00a0{counts[status]}" for status in RESULT_STATUSES if counts[status])
             if counts else tr("Projekt še nima elementov za pregled.")
         )
         self.open_button.setEnabled(current is not None)
         self.export_csv_button.setEnabled(bool(items))
-        self.calculate_button.setEnabled(any(item.row.status == "NEIZVEDENO" for item in items))
+        self.calculate_button.setEnabled(any(item.row.status in RECALCULABLE_STATUSES for item in items))
 
     def calculate_pending(self):
-        pending = [(row.task_id, row.element_id) for row in self.shown_rows() if row.status == "NEIZVEDENO"]
+        pending = [(row.task_id, row.element_id) for row in self.shown_rows() if row.status in RECALCULABLE_STATUSES]
         if pending:
             self.calculate_requested.emit(pending)
 
@@ -238,3 +249,13 @@ class ResultsOverview(QWidget):
         item = self.table.currentItem()
         if isinstance(item, ResultItem):
             self.open_element.emit(item.row.task_id, item.row.element_id)
+
+    def inspect_status(self, item, column):
+        if column == 2 and isinstance(item, ResultItem) and item.row.status in (FAIL, INCOMPLETE):
+            self.open_warning.emit(item.row.task_id, item.row.element_id)
+            return True
+        return False
+
+    def activate_result(self, item, column):
+        if not self.inspect_status(item, column):
+            self.open_selected()

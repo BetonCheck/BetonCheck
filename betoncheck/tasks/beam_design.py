@@ -6,8 +6,13 @@ from .service_checks import bar_area, integer
 
 
 def shear(values: dict):
+    checks, details, steps, _ = shear_calculation(values)
+    return checks, details, steps
+
+
+def shear_calculation(values: dict):
     b, h, d = (values[key] for key in ("b", "h", "d"))
-    if d >= h:
+    if not 0 < d < h:
         raise ValueError("Statična višina d mora biti manjša od višine prereza h.")
     fck, fcd = values["fck"], concrete_strength(values)
     fyk, fywd = values["fyk"], values["fyk"] / values["gamma_s"]
@@ -35,27 +40,33 @@ def shear(values: dict):
     st_max = min(0.75 * d, 600)
     spacing_control = min(s_max, area * 1000 / required)
     extra_steel = 0.5 * force * 1000 * max(0, cot - cot_alpha) / fywd
+    diagonal_clause = "6.9" if values["alpha"] == 90 else "6.14"
     checks = [
-        check("Tlačna diagonala VEd / VRd,max", force, vrd_max, "kN"),
+        check("Tlačna diagonala |VEd| / VRd,max", force, vrd_max, "kN"),
         check("Strižna armatura Asw/s", required, actual, "mm²/m"),
         check("Vzdolžni razmik stremen", values["s"], s_max, "mm"),
-        check("Prečni razmik krakov", values["st"], st_max, "mm"),
     ]
+    if values["st"] is not None:
+        checks.append(check("Prečni razmik krakov", values["st"], st_max, "mm"))
     return checks, (
         "Potrebna je računska strižna armatura." if force > vrd_c
         else "VEd je znotraj VRd,c. V nosilcu je preverjena najmanjša strižna armatura."
     ), [
+        step("Velikost projektne prečne sile", "V = |VEd|", force, "kN"),
         step("Ročica notranjih sil", "z = 0,9 × d", z, "mm"),
         step("Delež vzdolžne armature", "rho_l = min(Asl / (b × d), 0,02)", rho),
         step("Povprečna tlačna napetost", "sigma_cp = min(NEd / Ac, 0,2 × fcd)", sigma_cp, "MPa"),
         step("Strižna nosilnost brez stremen", "VRd,c = [max(CRd,c × k × (100 × rho_l × fck)^(1/3), vmin) + 0,15 × sigma_cp] × b × d (6.2)", vrd_c, "kN"),
-        step("Meja tlačne diagonale", "VRd,max = b × z × nu × fcd × (cot theta + cot alpha) / (1 + cot² theta) (6.14)", vrd_max, "kN"),
-        step("Računska količina stremen pri VEd > VRd,c", "(Asw/s)rač = VEd / [z × fywd × (cot theta + cot alpha) × sin alpha]", required_for_shear, "mm²/m"),
+        step("Redukcijski faktor tlačne trdnosti", "nu = 0,6 × (1 − fck / 250) (6.6N)", nu),
+        step("Meja tlačne diagonale", f"VRd,max = b × z × nu × fcd × (cot theta + cot alpha) / (1 + cot² theta) ({diagonal_clause})", vrd_max, "kN"),
+        step("Računska količina stremen pri VEd > VRd,c", "(Asw/s)req = |VEd| / [z × fywd × (cot theta + cot alpha) × sin alpha]", required_for_shear, "mm²/m"),
         step("Najmanjša strižna armatura", "(Asw/s)min = 0,08 × √fck × b × sin alpha / fyk", asw_min, "mm²/m"),
         step("Vgrajena strižna armatura", "Asw/s = n × π × φ² / (4 × s)", actual, "mm²/m"),
         step("Največji vzdolžni razmik za izbrano streme", "s = min(0,75 × d × (1 + cot alpha), Asw / (Asw/s)potr)", spacing_control, "mm"),
-        step("Dodatek vzdolžne natezne armature zaradi striga", "Delta As = 0,5 × VEd × (cot theta − cot alpha) / fywd (6.18)", extra_steel, "mm²"),
-    ]
+        step("Največji prečni razmik krakov", "s_t,max = min(0,75 × d, 600 mm)", st_max, "mm"),
+        step("Dodatek vzdolžne natezne armature zaradi striga", "Delta As = 0,5 × |VEd| × (cot theta − cot alpha) / fywd (6.18)", extra_steel, "mm²"),
+    ], {"z": z, "rho": rho, "sigma_cp": sigma_cp, "k": k, "vrd_c": vrd_c,
+        "vrd_max": vrd_max, "required": required, "actual": actual, "s_max": s_max, "area": area}
 
 
 def reinforcement(values: dict):

@@ -165,8 +165,8 @@ class InteractiveSectionTests(unittest.TestCase):
         self.assertEqual(self.element.inputs["b"], 300)
 
     def test_order_and_excluded_failures_do_not_mutate_model(self):
-        self.element.results = {"checks": [{"ratio": 2}]}
-        self.element.status = "NE USTREZA"
+        self.element.inputs["M"] = 250
+        calculate_element(self.definition, self.element)
         second = TaskInstance(definition_id="sls_rect", title="Druga kontrola")
         project = Project(tasks=[self.task, second], report_configuration={
             "order": [second.id, self.task.id],

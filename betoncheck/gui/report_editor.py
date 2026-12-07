@@ -128,8 +128,11 @@ class ReportEditor(QWidget):
         self.level = QComboBox()
         localize(self.level, "Podrobnost poročila", "setAccessibleName")
         self.sketches = localize(QCheckBox(""), "Vključi skice elementov")
+        self.interaction_diagrams = localize(QCheckBox(), "Vključi diagrame N–M")
+        localize(self.interaction_diagrams, "Diagrami N–M v standardnih in podrobnih poglavjih", "setToolTip")
         right_layout.addWidget(self.level)
         right_layout.addWidget(self.sketches)
+        right_layout.addWidget(self.interaction_diagrams)
         language_label = localize(QLabel(""), "Jezik poročila")
         self.language = QComboBox()
         language_label.setBuddy(self.language)
@@ -149,6 +152,7 @@ class ReportEditor(QWidget):
             localize_item(self.chapter_level, label, key)
         self.level.currentIndexChanged.connect(lambda _: self.store_setting("level", self.level.currentData()))
         self.sketches.toggled.connect(lambda checked: self.store_setting("sketches", checked))
+        self.interaction_diagrams.toggled.connect(lambda checked: self.store_setting("interaction_diagrams", checked))
         self.chapter_level.currentIndexChanged.connect(self.store_chapter_level)
         self.status = QLabel()
         self.status.setTextFormat(Qt.PlainText)
@@ -231,9 +235,11 @@ class ReportEditor(QWidget):
         standard_sketches, detailed = self.defaults()
         level = report_level(self.config.get("level"), "detailed" if detailed else "standard")
         sketches = self.config.get("sketches", standard_sketches)
-        with QSignalBlocker(self.level), QSignalBlocker(self.sketches), QSignalBlocker(self.language):
+        with (QSignalBlocker(self.level), QSignalBlocker(self.sketches), QSignalBlocker(self.language),
+              QSignalBlocker(self.interaction_diagrams)):
             self.level.setCurrentIndex(self.level.findData(level))
             self.sketches.setChecked(sketches)
+            self.interaction_diagrams.setChecked(self.config.get("interaction_diagrams", True))
             self.language.setCurrentIndex(self.language.findData(language_code(self.config.get("language"))))
         tasks = {task.id: task for task in self.project.tasks}
         order = dict.fromkeys([*self.config.get("order", []), *tasks])
@@ -390,4 +396,6 @@ class ReportEditor(QWidget):
         status = tr(f"Izpuščeni elementi: {omitted}") if omitted else ""
         if failures:
             status += tr(f" · od tega neustreznih: {failures}")
+        if pending := report.get("omitted_pending", 0):
+            status += tr(" · brez veljavnega izračuna: {count}", count=pending)
         self.status.setText(status)

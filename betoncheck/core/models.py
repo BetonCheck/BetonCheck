@@ -14,20 +14,30 @@ from PySide6.QtCore import QLockFile
 def _now_iso() -> str:
     return dt.datetime.now().replace(microsecond=0).isoformat()
 
-RESULT_STATUSES = ("USTREZA", "NE USTREZA", "NEIZVEDENO", "IZRAČUNANO")
+PASS = "USTREZA"
+FAIL = "NE USTREZA"
+PENDING = "NEIZVEDENO"
+CALCULATED = "IZRAČUNANO"
+STALE = "PONOVNI IZRAČUN"
+INVALID = "NEVELJAVEN RAČUN"
+INCOMPLETE = "NEPOPOLNA KONTROLA"
+UNSUPPORTED = "NEPODPRTA KONTROLA"
+RESULT_STATUSES = (PASS, FAIL, PENDING, CALCULATED, STALE, INVALID, INCOMPLETE, UNSUPPORTED)
+RECALCULABLE_STATUSES = (PENDING, STALE, INVALID)
 
 
 def result_status(status: str, results: dict) -> str:
     if not results:
-        return "NEIZVEDENO"
-    return {"OK": "USTREZA", "NI OK": "NE USTREZA"}.get(status, status)
+        return status if status in (STALE, INVALID, UNSUPPORTED) else PENDING
+    code = {"OK": PASS, "NI OK": FAIL}.get(status, status)
+    return code if code in RESULT_STATUSES else INVALID
 
 
 def _report_configuration(value) -> dict:
     if not isinstance(value, dict):
         return {}
     settings = {}
-    for key, expected in (("level", str), ("sketches", bool), ("language", str)):
+    for key, expected in (("level", str), ("sketches", bool), ("interaction_diagrams", bool), ("language", str)):
         if isinstance(value.get(key), expected):
             settings[key] = value[key]
     if isinstance(order := value.get("order"), list):
@@ -53,7 +63,9 @@ class Element:
     inputs: Dict[str, Any] = field(default_factory=dict)
     chosen_reinf: Dict[str, Any] = field(default_factory=dict)
     results: Dict[str, Any] = field(default_factory=dict)
-    status: str = "NEIZVEDENO"  # OK / NI OK / ...
+    status: str = PENDING
+    calculation: Dict[str, Any] = field(default_factory=dict)
+    previous_calculation: Dict[str, Any] = field(default_factory=dict)
 
 @dataclass
 class TaskInstance:
@@ -110,6 +122,8 @@ class Project:
                             "chosen_reinf": e.chosen_reinf,
                             "results": e.results,
                             "status": e.status,
+                            "calculation": e.calculation,
+                            "previous_calculation": e.previous_calculation,
                         }
                         for e in t.elements
                     ],
@@ -120,6 +134,10 @@ class Project:
 
     @staticmethod
     def from_dict(d: Dict[str, Any]) -> "Project":
+        from betoncheck.core.calculation import restore_calculation
+        from betoncheck.tasks.registry import all_tasks
+
+        definitions = all_tasks()
         p = Project(
             version=d.get("version", "0.1.0"),
             id=d.get("id", uuid.uuid4().hex),
@@ -150,8 +168,11 @@ class Project:
                     inputs=ed.get("inputs", {}) or {},
                     chosen_reinf=ed.get("chosen_reinf", {}) or {},
                     results=ed.get("results", {}) or {},
-                    status=ed.get("status", "NEIZVEDENO"),
+                    status=ed.get("status", PENDING),
+                    calculation=ed.get("calculation", {}) or {},
+                    previous_calculation=ed.get("previous_calculation", {}) or {},
                 )
+                restore_calculation(definitions.get(t.definition_id), e)
                 t.elements.append(e)
             p.tasks.append(t)
         return p

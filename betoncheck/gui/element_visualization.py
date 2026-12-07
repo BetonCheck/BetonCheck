@@ -258,6 +258,7 @@ class SketchCanvas(QWidget):
         self.pan_at = None
         self.drag = None
         self.hovered = None
+        self.inspection_target = None
         self.needs_render = True
         self.schematic = QSvgRenderer(self)
         self.inline = QLineEdit(self)
@@ -298,6 +299,21 @@ class SketchCanvas(QWidget):
         self.scale = 1.0
         self.offset = QPointF()
         self.update()
+
+    def highlight_inspection(self, target):
+        self.inspection_target = target
+        self.update()
+
+    def inspection_area(self):
+        if self.preview_diagram is None or self.inspection_target is None:
+            return None
+        diagram = self.preview_diagram
+        key = self.inspection_target
+        if key in ("a", "n", "diameter", "at", "nt", "diameter_top", "side_axis"):
+            zone = diagram.bar_zones.get(key in ("at", "nt", "diameter_top"))
+            if zone is not None:
+                return zone
+        return diagram.dimension_labels.get(key) or diagram.inspection_zones.get(key)
 
     def _box(self):
         frame = QRectF(self.rect()).adjusted(1, 1, -1, -1)
@@ -509,6 +525,13 @@ class SketchCanvas(QWidget):
                 if label := self.preview_diagram.dimension_labels.get(self.hovered):
                     painter.setBrush(Qt.NoBrush)
                     painter.drawRoundedRect(QRectF(self._screen(label.topLeft()), self._screen(label.bottomRight())), 3, 3)
+                if area := self.inspection_area():
+                    color = QColor(COLORS["focus"])
+                    painter.setPen(QPen(color, 2.2, Qt.DashLine))
+                    color.setAlpha(42)
+                    painter.setBrush(color)
+                    region = QRectF(self._screen(area.topLeft()), self._screen(area.bottomRight())).adjusted(-3, -3, 3, 3)
+                    painter.drawRoundedRect(region, 5, 5)
                 if self.drag is not None:
                     key, _, point, old, mm_per_pixel, value = self.drag
                     delta = (value - old) / mm_per_pixel

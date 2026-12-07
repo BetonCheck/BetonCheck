@@ -16,10 +16,13 @@ def update_state_file() -> Path:
     return appdata_dir() / "update_state.json"
 
 def load_update_state() -> dict:
-    p = update_state_file()
-    if not p.exists():
+    try:
+        state = json.loads(update_state_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return {}
-    return json.loads(p.read_text(encoding="utf-8"))
+    return state if isinstance(state, dict) else {}
 
 def save_update_state(state: dict) -> None:
-    update_state_file().write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    from betoncheck.core.models import write_json_atomically
+
+    write_json_atomically(update_state_file(), state)

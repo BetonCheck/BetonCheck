@@ -84,16 +84,15 @@ QPushButton:focus, QToolButton:focus, QCheckBox:focus {
     border-color: $focus;
 }
 QPushButton:disabled, QToolButton:disabled { background: $chrome; border-color: $soft_edge; color: $muted; }
-QPushButton#primaryButton, QPushButton#panePlusButton {
+QPushButton#primaryButton {
     background: $button;
     border-color: $highlight;
     color: $text;
     font-weight: 600;
 }
-QPushButton#primaryButton:hover, QPushButton#panePlusButton:hover { background: $button_hover; }
+QPushButton#primaryButton:hover { background: $button_hover; }
 QPushButton#primaryButton:disabled { background: $raised; border-color: $edge; color: $muted; }
 QPushButton#dangerButton { color: $error; }
-QPushButton#panePlusButton { padding: 0; font-size: 17px; }
 QToolButton#dockBackButton, QToolButton#dockAllButton, QToolButton#navigatorClose {
     padding: 0;
     border: 0;
@@ -188,45 +187,50 @@ QScrollBar::add-page, QScrollBar::sub-page { background: none; }
 QSplitter::handle:horizontal { background: $edge; width: 5px; }
 QSplitter::handle:horizontal:hover { background: $focus; }
 QTabWidget::pane { border: 0; background: $panel; }
-QTabBar { qproperty-drawBase: 0; background: $window; }
+QTabBar {
+    qproperty-drawBase: 0;
+    qproperty-iconSize: 16px 16px;
+    background: $window;
+}
 QTabBar::tab {
     background: $window;
     color: $muted;
-    border: 1px solid transparent;
+    border: 1px solid $soft_edge;
     border-radius: 4px;
-    border-bottom-left-radius: 0;
-    border-bottom-right-radius: 0;
-    padding: 5px 10px 6px;
-    margin: 3px 2px 0 1px;
+    min-height: 22px;
+    padding: 2px 10px;
+    margin: 2px 2px 2px 0;
+    font-weight: 500;
 }
-QTabBar::tab:hover { background: $hover; color: $text; }
+QTabBar::tab:hover { background: $hover; color: $text; border-color: $edge; }
 QTabBar::tab:selected {
-    background: $hover;
+    background: $selected;
     color: $accent;
-    border-color: $edge;
-    border-bottom: 2px solid $focus;
-    padding-bottom: 5px;
-    font-weight: 600;
+    border-color: $focus;
 }
+QToolButton#panePlusButton {
+    background: $window;
+    border: 1px solid $soft_edge;
+    border-radius: 4px;
+    margin: 2px;
+    padding: 0;
+}
+QToolButton#panePlusButton:hover { background: $hover; border-color: $edge; }
+QToolButton#panePlusButton:pressed, QToolButton#panePlusButton:focus { background: $selected; border-color: $focus; }
+QToolButton#panePlusButton::menu-indicator { image: none; width: 0; height: 0; }
+QMenu#projectTabMenu::item { padding: 5px 16px 5px 10px; }
 QTabWidget#workspaceTabs::pane { border-top: 1px solid $edge; }
 QTabWidget#taskTabs::pane { border-bottom: 1px solid $edge; }
-QTabWidget#workspaceTabs > QTabBar::tab:selected { background: $surface; }
-QTabWidget#taskTabs > QTabBar::tab {
-    border-radius: 4px;
-    border-top-left-radius: 0;
-    border-top-right-radius: 0;
-    margin: 0 2px 3px 1px;
-}
-QTabWidget#taskTabs > QTabBar::tab:selected { border-top: 2px solid $focus; border-bottom: 1px solid $edge; }
-QTabBar::close-button {
-    image: url(__CLOSE_ICON__);
-    width: 13px;
-    height: 13px;
-    margin-right: 3px;
-}
-QTabBar::close-button:hover { background: $selected; border-radius: 3px; }
 QTabBar QToolButton { padding: 1px; }
+QTabBar QToolButton#tabCloseButton { padding: 0; border: 0; background: transparent; }
+QTabBar QToolButton#tabCloseButton:hover { background: $button_hover; border-radius: 3px; }
 QTabWidget#calculationSections::pane { border-top: 1px solid $edge; }
+QFrame#checkInspection { background: $hover; border: 1px solid $highlight; border-radius: 3px; }
+QLabel#inspectionTitle { font-weight: 600; }
+QLineEdit[inspectionInput="true"], QComboBox[inspectionInput="true"], QDoubleSpinBox[inspectionInput="true"], QSpinBox[inspectionInput="true"] {
+    border: 2px solid $focus; background: $hover;
+}
+QLineEdit[invalidInput="true"][inspectionInput="true"], QComboBox[invalidInput="true"][inspectionInput="true"] { border-color: $error; }
 QLabel#calculationStatus {
     background: $raised;
     color: $muted;
@@ -258,6 +262,5 @@ def apply_application_style(app):
     app.setPalette(palette)
     assets = Path(__file__).resolve().parent / "assets"
     style = _STYLESHEET.substitute(COLORS)
-    for token, name in (("__CLOSE_ICON__", "close_tab.svg"), ("__OVERFLOW_ICON__", "toolbar_more.svg")):
-        style = style.replace(token, (assets / name).as_posix())
+    style = style.replace("__OVERFLOW_ICON__", (assets / "toolbar_more.svg").as_posix())
     app.setStyleSheet(style)

@@ -1,6 +1,25 @@
 """English terms and design notes for the engineering modules."""
 
 ENGINEERING = {
+    "Kontrola striga plošče s strižno armaturo po EC2.": "EC2 shear check for a slab with shear reinforcement.",
+    "MSN · EN 1992-1-1:2004 + AC:2010 in SIST EN 1992-1-1:2005/A101:2006.":
+        "ULS · EN 1992-1-1:2004 + AC:2010 and SIST EN 1992-1-1:2005/A101:2006.",
+    "EC2 6.2.2, 6.2.3 in 9.2.2. Neprednapet prerez, αcw = 1, osnovna veja (6.6N).":
+        "EC2 6.2.2, 6.2.3 and 9.2.2. Non-prestressed section, αcw = 1, basic expression (6.6N).",
+    "Vnesite prečni razmik krakov stremen za dokončanje kontrole.":
+        "Enter the transverse link-leg spacing to complete the check.",
+    "Vnosi za strig morajo biti končna števila.": "Shear inputs must be finite numbers.",
+    "Materiali ali delni faktorji so zunaj območja kontrole striga.":
+        "Material properties or partial factors are outside the shear check's range.",
+    "Za kontrolo striga velja 45° ≤ α ≤ 90° in 1 ≤ cot θ ≤ 2,5.":
+        "The shear check requires 45° ≤ α ≤ 90° and 1 ≤ cot θ ≤ 2.5.",
+    "Preverite količino armature, število krakov in razmike stremen.":
+        "Check the reinforcement area, number of legs and link spacing.",
+    "Izračun nima veljavnega številskega rezultata.": "The calculation has no valid numerical result.",
+    "Redukcijski faktor tlačne trdnosti": "Reduction factor for concrete compressive strength",
+    "Največji prečni razmik krakov": "Maximum transverse link-leg spacing",
+    "Velikost projektne prečne sile": "Magnitude of the design shear force",
+    "Tlačna diagonala |VEd| / VRd,max": "Compression strut |VEd| / VRd,max",
     # Variable output, validation and alternative calculation branches.
     "Natezna stran {face}. fcd = {fcd}, fyd = {fyd}. Pri preseženi meji x/d je prikazana mejna nosilnost računskega modela.":
         "Tension at the {face}. fcd = {fcd}, fyd = {fyd}. If the x/d limit is exceeded, the resistance shown is the limit of the calculation model.",

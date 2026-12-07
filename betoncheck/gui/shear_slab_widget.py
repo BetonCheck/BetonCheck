@@ -22,9 +22,10 @@ from PySide6.QtWidgets import (
 
 from betoncheck.gui.ui_language import localize, localize_row, localize_tab
 from betoncheck.localization import tr
-from betoncheck.core.calculation import calculate_element
-from betoncheck.core.models import Element, TaskInstance, result_status
-from betoncheck.gui.concrete_check_widget import show_calculation_trace
+from betoncheck.core.calculation import calculate_element, current_status, retire_calculation, visible_element
+from betoncheck.core.models import Element, INCOMPLETE, INVALID, PENDING, STALE, TaskInstance
+from betoncheck.gui.check_inspection import CheckInspection, InspectionLink
+from betoncheck.gui.concrete_check_widget import show_calculation_trace, show_previous_calculation
 from betoncheck.gui.drawing_workspace import DrawingWorkspace
 from betoncheck.gui.element_visualization import ElementVisualization
 from betoncheck.gui.workspace_icons import workspace_icon
@@ -76,12 +77,13 @@ class ShearSlabWidget(QWidget):
         options = localize(QPushButton(""), "Možnosti")
         menu = QMenu(options)
         self.del_btn = localize(menu.addAction(""), "Odstrani element …")
+        self.previous_result = localize(menu.addAction("", self.show_previous_result), "Prejšnji rezultat …")
+        menu.aboutToShow.connect(lambda: self.previous_result.setEnabled(
+            bool(self.current_element() and self.current_element().previous_calculation)))
         options.setMenu(menu)
         controls.addWidget(options)
-        self.status = QLabel()
-        self.status.setObjectName("calculationStatus")
-        self.status.setMaximumWidth(360)
-        self.status.setWordWrap(True)
+        self.status = InspectionLink()
+        self.status.requested.connect(self.open_governing_context)
         controls.addWidget(self.status, 1)
         command_layout.addLayout(controls)
         root.addWidget(command_bar)
@@ -115,7 +117,7 @@ class ShearSlabWidget(QWidget):
         self.in_Asl.setDecimals(3)
         self.in_Asl.setSuffix(" cm^2")
         self.in_VEd = QDoubleSpinBox()
-        self.in_VEd.setRange(0, 1e9)
+        self.in_VEd.setRange(-1e9, 1e9)
         self.in_VEd.setDecimals(2)
         self.in_VEd.setSuffix(" kN")
         self.in_NEd = QDoubleSpinBox()
@@ -135,7 +137,7 @@ class ShearSlabWidget(QWidget):
         form.addRow("h", self.in_h)
         localize_row(form, "a_s spodaj", self.in_as)
         form.addRow("Asl", self.in_Asl)
-        form.addRow("VEd,max", self.in_VEd)
+        form.addRow("VEd", self.in_VEd)
         localize_row(form, "NEd, tlak", self.in_NEd)
         form.addRow("fck", self.in_fck)
         form.addRow("fyk", self.in_fyk)
@@ -152,9 +154,15 @@ class ShearSlabWidget(QWidget):
         self.re_s.setRange(2, 100)
         self.re_s.setDecimals(1)
         self.re_s.setSuffix(" cm")
+        self.re_st = QDoubleSpinBox()
+        self.re_st.setRange(0, 1000)
+        self.re_st.setDecimals(2)
+        self.re_st.setSuffix(" cm")
+        localize(self.re_st, "Ni podan", "setSpecialValueText")
         localize_row(form, "Premer stremena", self.re_phi)
         localize_row(form, "Število krakov", self.re_legs)
         localize_row(form, "Razmik s", self.re_s)
+        localize_row(form, "Prečni razmik krakov", self.re_st)
         form.addRow(self.report_checkbox)
 
         self.input_page = QScrollArea()
@@ -181,17 +189,23 @@ class ShearSlabWidget(QWidget):
         localize_tab(self.sections, self.result_page, "Rezultat", workspace_icon("chart"))
         self.visualization = ElementVisualization(self.task_def)
         self.drawing_workspace = DrawingWorkspace(self.sections, self.visualization, self)
-        root.addWidget(self.drawing_workspace, 1)
 
         self.add_btn.clicked.connect(self.add_element)
         self.del_btn.triggered.connect(self.delete_element)
         self.elements.currentIndexChanged.connect(self.on_select)
         self.run_btn.clicked.connect(self.run_calc)
         self.report_checkbox.toggled.connect(self.on_include_toggled)
-        self._input_controls = (
-            self.in_b, self.in_h, self.in_as, self.in_Asl, self.in_VEd, self.in_NEd,
-            self.in_fck, self.in_fyk, self.re_phi, self.re_legs, self.re_s,
-        )
+        self.input_controls = {
+            "b_cm": self.in_b, "h_cm": self.in_h, "a_s_tension_cm": self.in_as, "Asl_cm2": self.in_Asl,
+            "VEd_kN": self.in_VEd, "NEd_kN": self.in_NEd, "fck_MPa": self.in_fck, "fyk_MPa": self.in_fyk,
+        }
+        self.steel_controls = {"phi_mm": self.re_phi, "n_legs": self.re_legs, "s_cm": self.re_s, "st_cm": self.re_st}
+        self._input_controls = (*self.input_controls.values(), *self.steel_controls.values())
+        self.inspection = CheckInspection(self.task_def, self.drawing_workspace, self.input_page,
+                                          self.input_controls | self.steel_controls)
+        self.result_error = ""
+        root.addWidget(self.inspection)
+        root.addWidget(self.drawing_workspace, 1)
         for field in self._input_controls:
             field.valueChanged.connect(self.invalidate_result)
 
@@ -244,6 +258,8 @@ class ShearSlabWidget(QWidget):
         self.changed.emit()
 
     def on_select(self):
+        self.inspection.clear()
+        self.result_error = ""
         e = self.current_element()
         self.run_btn.setEnabled(e is not None)
         self.del_btn.setEnabled(e is not None)
@@ -256,21 +272,12 @@ class ShearSlabWidget(QWidget):
             return
         blockers = [QSignalBlocker(field) for field in self._input_controls]
         try:
-            inp = {**self.task_def.default_element_inputs(), **(e.inputs or {})}
-            self.in_b.setValue(float(inp["b_cm"]))
-            self.in_h.setValue(float(inp["h_cm"]))
-            self.in_as.setValue(float(inp["a_s_tension_cm"]))
-            self.in_Asl.setValue(float(inp["Asl_cm2"]))
-            self.in_VEd.setValue(float(inp["VEd_kN"]))
-            self.in_NEd.setValue(float(inp.get("NEd_kN", 0.0)))
-            self.in_fck.setValue(float(inp["fck_MPa"]))
-            self.in_fyk.setValue(float(inp["fyk_MPa"]))
-
-            ch = {**self.task_def.default_chosen_reinf(), **(e.chosen_reinf or {})}
-            self.re_phi.setValue(float(ch["phi_mm"]))
-            self.re_legs.setValue(int(ch["n_legs"]))
-            self.re_s.setValue(float(ch["s_cm"]))
-
+            inp = self.task_def.default_element_inputs() | e.inputs
+            steel = self.task_def.default_chosen_reinf() | e.chosen_reinf
+            data = inp | steel
+            for key, field in (self.input_controls | self.steel_controls).items():
+                value = numeric(data[key]) or 0
+                field.setValue(int(value) if field is self.re_legs else value)
         finally:
             for blocker in blockers:
                 blocker.unblock()
@@ -278,15 +285,20 @@ class ShearSlabWidget(QWidget):
         self.update_results_label(e)
 
     def update_results_label(self, e: Element):
+        e = visible_element(self.task_def, e)
         self.visualization.set_element(e)
         res = e.results or {}
         self.trace_btn.setEnabled(bool(res))
+        if self.result_error:
+            self.res_lbl.setText(tr(self.result_error))
+            self.set_status(tr(self.result_error), "fail", linked=True)
+            return
         if not res:
             self.res_lbl.setText(tr("Rezultat še ni izračunan."))
-            self.set_status(tr("Pripravljeno za izračun"), "pending")
+            self.set_status(tr("Pripravljeno za izračun" if e.status == PENDING else e.status), "pending")
             return
-        status = result_status(e.status, res)
-        self.set_status(tr(status), "pass" if status == "USTREZA" else "fail")
+        status = e.status
+        self.set_status(tr(status), {"USTREZA": "pass", "NE USTREZA": "fail"}.get(status, "pending"), linked=True)
         labels = (
             ("VRd,c", "VRd_c_kN", "kN"),
             ("VRd,max", "VRd_max_kN", "kN"),
@@ -294,7 +306,7 @@ class ShearSlabWidget(QWidget):
             (tr("Dejanski Asw/s"), "Asw_s_act_cm2_per_m", "cm²/m"),
             (tr("Največji vzdolžni razmik"), "sl_max_cm", "cm"),
         )
-        lines = [tr(status), tr(str(res.get("req_type") or ""))]
+        lines = [tr(status), *(tr(part) for part in res.get("details", "").splitlines())]
         lines.extend(
             f"{tr(label)} = {display_value(value, unit)}"
             for label, key, unit in labels if (value := numeric(res.get(key))) is not None
@@ -304,52 +316,55 @@ class ShearSlabWidget(QWidget):
         txt = "\n".join(filter(None, lines))
         self.res_lbl.setText(txt)
 
-    def set_status(self, text: str, state: str):
-        self.status.setText(text)
+    def set_status(self, text: str, state: str, *, linked=False):
+        self.status.show_value(text, linked=linked)
         self.status.setProperty("resultState", state)
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
 
     def show_results(self):
-        element = self.current_element()
+        element = visible_element(self.task_def, self.current_element())
         if element is not None and element.results:
             self.sections.setCurrentWidget(self.result_page)
 
     def show_trace(self):
-        element = self.current_element()
-        if element is not None:
-            data = {**element.inputs, **element.chosen_reinf}
+        element = visible_element(self.task_def, self.current_element())
+        if element is not None and element.results:
+            data = self.task_def.default_element_inputs() | self.task_def.default_chosen_reinf() | element.inputs | element.chosen_reinf
             show_calculation_trace(
-                self, element.name, tr("MSN · Strig plošče"), tr("Obstoječi model v BetonChecku."),
-                list(data.items()), element.results,
+                self, element.name, self.task_def.basis, self.task_def.sources,
+                [(key, value) for key, value in data.items() if value is not None], element.results,
             )
 
-    def store_inputs(self, e: Element):
-        e.inputs = dict(e.inputs or {})
-        e.inputs.update({
-            "b_cm": float(self.in_b.value()),
-            "h_cm": float(self.in_h.value()),
-            "a_s_tension_cm": float(self.in_as.value()),
-            "Asl_cm2": float(self.in_Asl.value()),
-            "VEd_kN": float(self.in_VEd.value()),
-            "NEd_kN": float(self.in_NEd.value()),
-            "fck_MPa": float(self.in_fck.value()),
-            "fyk_MPa": float(self.in_fyk.value()),
-        })
-        e.chosen_reinf = dict(e.chosen_reinf or {})
-        e.chosen_reinf.update({
-            "phi_mm": float(self.re_phi.value()),
-            "n_legs": int(self.re_legs.value()),
-            "s_cm": float(self.re_s.value()),
-        })
+    def open_governing_context(self):
+        element = visible_element(self.task_def, self.current_element())
+        if element is None:
+            return
+        if self.result_error:
+            field = "a_s_tension_cm" if self.result_error.startswith("Statična višina") else None
+            self.inspection.show_validation(field, self.result_error)
+        elif element.status == INCOMPLETE and element.results.get("transverse_missing"):
+            self.inspection.open("Vnesite prečni razmik krakov stremen za dokončanje kontrole.", "st_cm", "section", "section",
+                                 [step for step in element.results["steps"] if step["label"] == "Največji prečni razmik krakov"])
+        elif checks := element.results.get("checks"):
+            self.inspection.show_check(max(checks, key=lambda row: row["ratio"]), element.results)
 
-    def invalidate_result(self, _value):
+    def show_previous_result(self):
+        if element := self.current_element():
+            show_previous_calculation(self, element)
+
+    def invalidate_result(self, value):
         e = self.current_element()
         if e is None:
             return
-        self.store_inputs(e)
-        e.results = {}
-        e.status = "NEIZVEDENO"
+        self.inspection.clear()
+        self.result_error = ""
+        sender = self.sender()
+        for controls, target in ((self.input_controls, e.inputs), (self.steel_controls, e.chosen_reinf)):
+            for key, field in controls.items():
+                if field is sender:
+                    target[key] = (value or None) if field is self.re_st else value
+        retire_calculation(e, STALE if e.results or e.status == STALE else PENDING)
         self.elements.setItemText(self.elements.currentIndex(), f"{e.name} · {tr(e.status)}")
         self.update_results_label(e)
         self.changed.emit()
@@ -359,9 +374,8 @@ class ShearSlabWidget(QWidget):
         if (element := self.current_element()) is not None:
             self.update_results_label(element)
 
-    @staticmethod
-    def element_label(element):
-        return f"{element.name} · {tr(result_status(element.status, element.results))}"
+    def element_label(self, element):
+        return f"{element.name} · {tr(current_status(self.task_def, element))}"
 
     def retranslate_ui(self):
         for index, element in enumerate(self.task.elements):
@@ -376,13 +390,17 @@ class ShearSlabWidget(QWidget):
         if not e:
             QMessageBox.warning(self, "BetonCheck", tr("Najprej izberi element."))
             return
-        self.invalidate_result(None)
         try:
             calculate_element(self.task_def, e)
-        except Exception as ex:
-            QMessageBox.critical(self, tr("Napaka"), tr(str(ex)))
+        except (ValueError, ArithmeticError, TypeError) as ex:
+            retire_calculation(e, INVALID)
+            self.result_error = str(ex)
+            self.sync_results()
+            self.update_results_label(e)
+            self.changed.emit()
             return
 
+        self.result_error = ""
         self.refresh_elements()
         self.update_results_label(e)
         self.show_results()

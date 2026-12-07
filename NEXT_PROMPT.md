@@ -1,5 +1,7 @@
 # Naslednji razvojni cikel BetonChecka
 
+Dopolnitev po ciklu 8 · točke 1–3 (P0), povezave opozoril, ločen izbor diagramov N–M in poenotenje zavihkov z gumbom **+** so izvedeni. Spodnje scenarije ohrani kot regresijska merila. Pri naslednjem ciklu nadaljuj s preostalimi nalogami iz [ROADMAP.md](ROADMAP.md) ali po novejši uporabnikovi zahtevi. Distribucijsko ugotovitev R05 preveri ločeno z uradno politiko različic.
+
 Izvedi prednostne popravke iz [PROGRAM_REVIEW.md](PROGRAM_REVIEW.md). Cilj cikla je preprečiti lažno pozitivne statuse ter zagotoviti, da projekt, pregled rezultatov in PDF prikazujejo isto trenutno kontrolo. Delaj v `C:/BCK/BetonCheck/Beton`. Pred posegom preberi razvojni dnevnik, stanje Git in teste. Delovno drevo že vsebuje spremembe. Za reprodukcijo uporabi začasne kopije projektov in pomožne datoteke. Izdajo in uporabljene parametre standarda uporabljaj iz preverjenega projektnega profila.
 
 ## 1. P0 · Uskladi stari strig in zaščiti odpiranje obstoječih projektov

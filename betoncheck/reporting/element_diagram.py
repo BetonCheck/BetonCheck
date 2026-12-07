@@ -79,6 +79,7 @@ class ElementDiagram:
         self.section_rect: QRectF | None = None
         self.dimension_labels: dict[str, QRectF] = {}
         self.bar_zones: dict[bool, QRectF] = {}
+        self.inspection_zones: dict[str, QRectF] = {}
         self.values = self.read_values()
         self.steps = {
             row["label"]: numeric(row["value"]) for row in (element.results or {}).get("steps", ())
@@ -161,6 +162,7 @@ class ElementDiagram:
         self.section_rect = None
         self.dimension_labels.clear()
         self.bar_zones.clear()
+        self.inspection_zones.clear()
         drawing = Drawing(WIDTH, HEIGHT)
         drawing.add(Rect(0, 0, WIDTH, HEIGHT, fillColor=self.background, strokeColor=None if preview else self.grid))
         if preview:
@@ -270,6 +272,12 @@ class ElementDiagram:
             return False
         rect, scale = self.fit(b, h)
         self.section_rect = rect
+        moment = v.get("M", v.get("MEd", 0))
+        strip = rect.height() / 4
+        top = QRectF(rect.left(), rect.top(), rect.width(), strip)
+        bottom = QRectF(rect.left(), rect.bottom() - strip, rect.width(), strip)
+        self.inspection_zones.update(section=rect, compression=(top if moment > 0 else bottom if moment < 0 else rect),
+                                     tension=(bottom if moment > 0 else top if moment < 0 else rect))
         self.outline(p, rect, circle=round_section)
         if round_section:
             note = self.circular_bars(p, rect, scale, h)
@@ -431,6 +439,7 @@ class ElementDiagram:
         outer = max(r for r, _, _ in offsets)
         _, scale = self.fit(b + 2 * outer, h + 2 * outer, width=320, height=230)
         rect = QRectF(258 - b * scale / 2, 157 - h * scale / 2, b * scale, h * scale)
+        self.inspection_zones["support"] = rect
         for radius, label, color in offsets:
             delta = radius * scale
             outline = rect.adjusted(-delta, -delta, delta, delta)
@@ -438,6 +447,7 @@ class ElementDiagram:
                        rx=delta, ry=delta, fillColor=None, strokeColor=color, strokeWidth=1.6 if label else 1,
                        strokeDashArray=[6, 4] if label else None))
             if label:
+                self.inspection_zones[label] = outline
                 self.text(p, outline.right() + 9, outline.center().y() - (8 if label == "u1" else -17), label, color=color)
         self.outline(p, rect)
         self.text(p, 258, 311, f"Steber {display_value(b, 'mm')} × {display_value(h, 'mm')}  ·  d = {display_value(d, 'mm')}", centered=True)
@@ -468,7 +478,7 @@ class ElementDiagram:
             for x in range(93, 528, 62):
                 self.arrow(p, x, 93 if q > 0 else 156, 156 if q > 0 else 93)
             self.text(p, 310, 75, f"q = {display_value(q, 'kN/m')}", centered=True, color=self.accent)
-        self.dimension(p, (93, 249), (527, 249), f"l = {display_value(v['span'], 'm')}")
+        self.dimension(p, (93, 249), (527, 249), f"l = {display_value(v['span'], 'm')}", field="span")
         for key, x in (("MA", 93), ("MB", 527)):
             if key in v:
                 self.text(p, x, 307, f"{key} = {display_value(v[key], 'kNm')}", centered=True)
@@ -539,6 +549,7 @@ class ElementDiagram:
                 at, extreme = map(numeric, governing)
                 if at is not None and extreme is not None:
                     p.add(Circle(x_at(at), HEIGHT - y_at(extreme), 4.5, fillColor=self.accent, strokeColor=None))
+                    self.inspection_zones["deflection"] = QRectF(x_at(at) - 13, y_at(extreme) - 13, 26, 26)
                     limit = numeric(self.span_profile.get("limit"))
                     bound = self.translate("  ·  meja {limit}", limit=display_value(limit, "mm")) if limit is not None else ""
                     label = self.translate("w = {deflection} pri x = {location}",
@@ -554,7 +565,9 @@ class ElementDiagram:
         v = self.values
         if any(key not in v for key in ("length", "t", "vs", "hs")):
             return False
-        self.outline(p, QRectF(106, 68, 408, 155))
+        panel = QRectF(106, 68, 408, 155)
+        self.outline(p, panel)
+        self.inspection_zones["wall"] = panel
         count = int(v["length"] / v["vs"])
         for i in range(1, min(count, 44) + 1):
             x = 106 + i * (408 * v["vs"] / v["length"] if count <= 44 else 408 / 45)
@@ -578,7 +591,7 @@ class ElementDiagram:
         self.outline(p, QRectF(102, 72, 388, 181))
         x = 102 + (c + phi / 2) * scale
         self.dot(p, x, 157, phi * scale / 2)
-        self.dimension(p, (102, 217), (102 + c * scale, 217), f"cnom = {display_value(c, 'mm')}")
+        self.dimension(p, (102, 217), (102 + c * scale, 217), f"cnom = {display_value(c, 'mm')}", field="chosen")
         self.text(p, 310, 299, f"Najbližja palica  ·  Ø{display_value(phi, 'mm')}", centered=True, color=self.steel)
         return True
 
@@ -590,7 +603,7 @@ class ElementDiagram:
         self.line(p, 127, 151, 493, 151, self.steel, 7)
         if v.get("mode") == 3:
             self.line(p, 127, 170, 493, 170, self.steel, 7)
-        self.dimension(p, (127, 231), (493, 231), f"Razpoložljivo: {display_value(v['available'], 'mm')}")
+        self.dimension(p, (127, 231), (493, 231), f"Razpoložljivo: {display_value(v['available'], 'mm')}", field="available")
         self.text(p, 310, 298, f"Jeklena palica  ·  Ø{display_value(v['phi'], 'mm')}", centered=True, color=self.steel)
         return True
 
@@ -599,6 +612,7 @@ class ElementDiagram:
         if any(key not in v for key in ("a", "h", "ac0", "ac1")):
             return False
         self.outline(p, QRectF(111, 130, 398, 110))
+        self.inspection_zones["bearing"] = QRectF(147, 130, 326, 96)
         self.line(p, 253, 130, 147, 226, self.accent, dash=True)
         self.line(p, 367, 130, 473, 226, self.accent, dash=True)
         if v.get("force", 0):
@@ -612,8 +626,8 @@ class ElementDiagram:
         if "span" not in v or "d" not in v:
             return False
         self.outline(p, QRectF(93, 117, 385, 55))
-        self.dimension(p, (93, 219), (478, 219), f"l = {display_value(v['span'], 'm')}")
-        self.dimension(p, (493, 117), (493, 172), f"d = {display_value(v['d'], 'mm')}")
+        self.dimension(p, (93, 219), (478, 219), f"l = {display_value(v['span'], 'm')}", field="span")
+        self.dimension(p, (493, 117), (493, 172), f"d = {display_value(v['d'], 'mm')}", field="d")
         self.text(p, 310, 294, f"l / d = {display_value(v['span'] * 1000 / v['d'], '')}", centered=True)
         return True
 

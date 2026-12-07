@@ -8,7 +8,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 from reportlab.platypus.flowables import KeepTogetherSplitAtTop
 
-from betoncheck.core.models import Element, result_status
+from betoncheck.core.models import Element, INVALID, STALE, INCOMPLETE, result_status
 from betoncheck.reporting.element_diagram import VIEW_LABELS, WIDTH as SKETCH_WIDTH, ElementDiagram, element_views, numeric
 from betoncheck.reporting.equations import INK, MUTED, RULE, equation_flowable, equation_font, formula_style, fraction_equation, math_markup
 from betoncheck.localization import report_tr
@@ -23,6 +23,7 @@ STRIPE = colors.HexColor("#f7f9fc")
 BAD = colors.HexColor("#8b282e")
 GOOD = colors.HexColor("#25523f")
 STATUS_COLORS = {"USTREZA": GOOD, "NE USTREZA": BAD, "NEIZVEDENO": colors.HexColor("#7d531a"), "IZRAČUNANO": ACCENT}
+STATUS_COLORS.update({status: STATUS_COLORS["NEIZVEDENO"] for status in (INVALID, STALE, INCOMPLETE)})
 
 ESSENTIAL_INPUTS = {
     "rc_beam": "b h d MEd VEd As Asw s st fck fyk",
@@ -49,7 +50,7 @@ ESSENTIAL_INPUTS = {
 }
 
 KEY_STEPS = {
-    "shear_slab": ("Statična višina", "Mejna nosilnost tlačne diagonale", "Zahtevana strižna armatura"),
+    "shear_slab": ("Statična višina", "Redukcijski faktor tlačne trdnosti", "Meja tlačne diagonale"),
     "rc_beam": ("Globina nevtralne osi", "Upogibna nosilnost prereza", "Nosilnost stremen"),
     "rc_slab_flexure": ("Globina nevtralne osi", "Upogibna nosilnost prereza"),
     "rc_punching": ("Srednja statična višina", "Napetost ob stebru", "Napetost na kontrolnem obsegu"),
@@ -156,42 +157,17 @@ def status_badge(status: str, style: ParagraphStyle) -> Paragraph:
     return Paragraph(f'<font color="{color.hexval()}"><b>{escape(report_tr(status))}</b></font>', style)
 
 
-def checks_for(definition, element: dict) -> list[dict]:
+def checks_for(element: dict) -> list[dict]:
     results = element.get("results") or {}
-    checks = [
+    return [
         {**row, "passes": row["ratio"] <= 1}
         for row in results.get("checks", ())
     ]
-    if checks or definition.meta.id != "shear_slab":
-        return checks
-    inp = definition.default_element_inputs() | (element.get("inputs") or {})
-    steel = definition.default_chosen_reinf() | (element.get("chosen_reinf") or {})
-    for label, demand, limit, unit, flag, strict in (
-        ("Tlačna diagonala", inp.get("VEd_kN"), results.get("VRd_max_kN"), "kN", "ok_VRdmax", True),
-        ("Strižna armatura", results.get("Asw_s_req_cm2_per_m"), results.get("Asw_s_act_cm2_per_m"), "cm²/m", "ok_Asw", False),
-        ("Vzdolžni razmik stremen", steel.get("s_cm"), results.get("sl_max_cm"), "cm", "ok_spacing", False),
-        ("Delež vzdolžne armature", _percentage(results.get("rho_l")), 2, "%", "rho_l_ok", False),
-    ):
-        demand, limit = numeric(demand), numeric(limit)
-        if demand is not None and limit is not None and flag in results:
-            checks.append(dict(label=label, demand=demand, limit=limit, unit=unit,
-                               ratio=demand / limit if limit > 0 else float("inf"),
-                               passes=bool(results[flag]), strict=strict))
-    return checks
-
-
-def _percentage(value):
-    number = numeric(value)
-    return 100 * number if number is not None else None
 
 
 def element_status(definition, element):
     results = element.get("results") or {}
-    if results:
-        if definition.meta.id == "shear_slab" and "overall_ok" not in results:
-            return result_status(element.get("status", "NEIZVEDENO"), results)
-        return result_status(definition.summarize_status(results), results)
-    return "NEIZVEDENO"
+    return result_status(element.get("status") or definition.summarize_status(results), results)
 
 
 def governing_check(checks):
@@ -240,7 +216,7 @@ def _inputs(definition, element: dict) -> list[tuple[str, str]]:
             (label, display_value(value, unit))
             for key, label, unit in (
                 ("b_cm", "b", "cm"), ("h_cm", "h", "cm"), ("VEd_kN", "VEd", "kN"), ("NEd_kN", "NEd", "kN"),
-                ("phi_mm", "φ", "mm"), ("n_legs", "Krakov", ""), ("s_cm", "s", "cm"),
+                ("phi_mm", "φ", "mm"), ("n_legs", "Krakov", ""), ("s_cm", "s", "cm"), ("st_cm", "s_t", "cm"),
             ) if (value := numeric(data.get(key))) is not None
         ]
         for key, label, unit in (
@@ -393,31 +369,31 @@ def _method_steps(task_id, steps, styles):
     return blocks
 
 
-def _figure(definition, element_data, include_sketches, styles):
+def _figures(definition, element_data, include_sketches, include_interaction, styles):
     results = element_data.get("results") or {}
     interaction = results.get("interaction")
-    if interaction and interaction.get("curve"):
+    blocks = []
+    if include_interaction and interaction and interaction.get("curve"):
         drawing = interaction_drawing(interaction, compact=True)
-        label = "Interakcijski diagram N–M"
         moment, normal = interaction["load"]
-        caption = f"Vnesena kombinacija  ·  M = {display_value(moment, 'kNm')}  ·  N = {display_value(normal, 'kN')}"
-    else:
-        modes = element_views(definition.meta.id) if include_sketches else ()
-        if not modes:
-            return []
+        caption = report_tr("Vnesena kombinacija · M = {moment} · N = {normal}",
+                            moment=display_value(moment, "kNm"), normal=display_value(normal, "kN"))
+        blocks.append(_figure_block(drawing, "Interakcijski diagram N–M", caption, styles))
+    if include_sketches and (modes := element_views(definition.meta.id)):
         element = Element(inputs=element_data.get("inputs") or {}, chosen_reinf=element_data.get("chosen_reinf") or {},
                           results=results)
         diagram = ElementDiagram(definition, element)
         preferred = ("deflections", "span") if definition.meta.id == "sls_deflection" else ()
-        drawing = None
         for mode in dict.fromkeys((*preferred, *modes)):
             drawing = diagram.drawing(mode)
             if drawing is not None:
-                label = VIEW_LABELS[mode]
                 caption, _ = diagram.caption(mode)
+                blocks.append(_figure_block(drawing, VIEW_LABELS[mode], caption, styles))
                 break
-        if drawing is None:
-            return []
+    return blocks
+
+
+def _figure_block(drawing, label, caption, styles):
     max_width = 331 if drawing.width == SKETCH_WIDTH else 339
     scale = max_width / drawing.width
     drawing.scale(scale, scale)
@@ -431,10 +407,12 @@ def _figure(definition, element_data, include_sketches, styles):
         ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
         ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]))
-    return [block]
+    return block
 
 
 def _applicability_note(definition, element, results, checks):
+    if definition.meta.id == "shear_slab" and results.get("transverse_missing"):
+        return "Vnesite prečni razmik krakov stremen za dokončanje kontrole."
     task_id = definition.meta.id
     independently_failed = {row["label"] for row in checks if not row["passes"]}
     if task_id == "sls_round_nonlinear" and numeric((element.get("inputs") or {}).get("bar_selection")) == 2:
@@ -446,7 +424,7 @@ def _applicability_note(definition, element, results, checks):
     return ""
 
 
-def compact_chapter(definition, title, elements, include_sketches, styles, chapter_number, bookmark):
+def compact_chapter(definition, title, elements, include_sketches, include_interaction, styles, chapter_number, bookmark):
     heading = Paragraph(f'<font color="{ACCENT.hexval()}">{chapter_number:02d}</font>  {escape(title)}', styles["chapter"])
     intro = [bookmark, heading, Spacer(1, 3)]
     if not elements:
@@ -476,7 +454,7 @@ def compact_chapter(definition, title, elements, include_sketches, styles, chapt
             block.extend([_input_table(values, styles), Spacer(1, 5)])
         results = element.get("results") or {}
         if results:
-            checks = checks_for(definition, element)
+            checks = checks_for(element)
             governing = governing_check(checks)
             if governing:
                 block.extend([_utilization_block(governing, styles), Spacer(1, 5),
@@ -491,8 +469,12 @@ def compact_chapter(definition, title, elements, include_sketches, styles, chapt
                     para(report_tr("Ključne enačbe in vrednosti"), styles["heading"]), Spacer(1, 3),
                     *_method_steps(definition.meta.id, steps, styles),
                 ])
-            block.extend(_figure(definition, element, include_sketches, styles))
         else:
-            block.append(para(report_tr("Izračun tega elementa še ni izveden."), styles["body"]))
+            message = "Za objavo rezultata ponovno izvedite kontrolo." if status == STALE else (
+                "Izračun nima veljavnega številskega rezultata." if status == INVALID else
+                "Izračun tega elementa še ni izveden."
+            )
+            block.append(para(report_tr(message), styles["body"]))
         flow.append(KeepTogetherSplitAtTop([*block, Spacer(1, 11)]))
+        flow.extend(_figures(definition, element, include_sketches, include_interaction, styles))
     return flow

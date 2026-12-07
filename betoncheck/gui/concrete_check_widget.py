@@ -34,9 +34,10 @@ from PySide6.QtWidgets import (
 
 from betoncheck.gui.ui_language import localize, localize_item, localize_row, localize_tab
 from betoncheck.localization import tr
-from betoncheck.core.calculation import calculate_element
-from betoncheck.core.models import Element, TaskInstance
+from betoncheck.core.calculation import calculate_element, current_status, retire_calculation, visible_element
+from betoncheck.core.models import Element, INVALID, STALE, TaskInstance
 from betoncheck.gui.calculation_worker import CalculationWorker
+from betoncheck.gui.check_inspection import CheckInspection, InspectionLink
 from betoncheck.gui.drawing_workspace import DrawingWorkspace
 from betoncheck.gui.element_visualization import ElementVisualization
 from betoncheck.gui.input_history import InputEdit
@@ -154,6 +155,9 @@ class ConcreteCheckWidget(QWidget):
         self.addAction(paste)
         menu.addSeparator()
         self.duplicate = localize(menu.addAction("", self.duplicate_element), "Podvoji vhodne podatke")
+        self.previous_result = localize(menu.addAction("", self.show_previous_result), "Prejšnji rezultat …")
+        menu.aboutToShow.connect(lambda: self.previous_result.setEnabled(
+            bool(self.current_element() and self.current_element().previous_calculation)))
         if definition.examples:
             examples = localize(menu.addMenu(""), "Referenčni primeri", "setTitle")
             for name, inputs in definition.examples:
@@ -163,11 +167,8 @@ class ConcreteCheckWidget(QWidget):
         options.setMenu(menu)
         controls.addWidget(options)
 
-        self.status = QLabel()
-        self.status.setObjectName("calculationStatus")
-        self.status.setTextFormat(Qt.PlainText)
-        self.status.setWordWrap(True)
-        self.status.setMaximumWidth(360)
+        self.status = InspectionLink()
+        self.status.requested.connect(self.open_governing_context)
         controls.addWidget(self.status, 1)
         command_layout.addLayout(controls)
         layout.addWidget(command_bar)
@@ -201,6 +202,7 @@ class ConcreteCheckWidget(QWidget):
         forms_layout.addLayout(form)
         self.fields: dict[str, QLineEdit | QComboBox] = {}
         self.invalid_field = None
+        self.error_field = None
         grouped: dict[str, list] = {}
         for field in definition.fields:
             group = next((title for title, keys in FIELD_GROUPS if field.key in keys), "Računske nastavitve in meje")
@@ -256,7 +258,10 @@ class ConcreteCheckWidget(QWidget):
         localize(self.results.horizontalHeaderItem(3), "Izkoriščenost", "setToolTip")
         self.results.setWordWrap(True)
         self.results.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.results.setSelectionMode(QAbstractItemView.NoSelection)
+        self.results.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.results.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.results.clicked.connect(lambda index: self.open_check_context(index.row()))
+        self.results.activated.connect(lambda index: self.open_check_context(index.row()))
         self.results.setAlternatingRowColors(True)
         self.results.verticalHeader().hide()
         self.results.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
@@ -290,6 +295,8 @@ class ConcreteCheckWidget(QWidget):
         basis_scroll.setWidget(basis_page)
         localize_tab(self.sections, basis_scroll, "Podlaga", workspace_icon("paper"))
         self.drawing_workspace = DrawingWorkspace(self.sections, self.visualization, self)
+        self.inspection = CheckInspection(definition, self.drawing_workspace, self.scroll, self.fields)
+        layout.addWidget(self.inspection)
         layout.addWidget(self.drawing_workspace, 1)
 
         for element in task.elements:
@@ -342,9 +349,8 @@ class ConcreteCheckWidget(QWidget):
         label.setBuddy(edit)
         form.addRow(label, edit)
 
-    @staticmethod
-    def element_label(element: Element) -> str:
-        return f"{element.name} · {tr(element.status)}"
+    def element_label(self, element: Element) -> str:
+        return f"{element.name} · {tr(current_status(self.definition, element))}"
 
     def current_element(self) -> Element | None:
         row = self.elements.currentIndex()
@@ -419,6 +425,8 @@ class ConcreteCheckWidget(QWidget):
 
     @Slot(int)
     def load_element(self, _row: int):
+        self.inspection.clear()
+        self.error_field = None
         self.auto_timer.stop()
         self.end_edit_session()
         element = self.current_element()
@@ -508,11 +516,12 @@ class ConcreteCheckWidget(QWidget):
             edit.setText(value)
 
     def input_changed(self, element: Element, key: str):
-        element.results = {}
-        element.status = NO_RESULT
+        retire_calculation(element, STALE if element.results or element.status == STALE else NO_RESULT)
         row = next(index for index, item in enumerate(self.task.elements) if item is element)
         self.elements.setItemText(row, self.element_label(element))
         if element is self.current_element():
+            self.inspection.clear()
+            self.error_field = None
             self.sync_input(element, key, self.fields[key])
             self.mark_invalid_field(None)
             self.render_result(element)
@@ -549,7 +558,7 @@ class ConcreteCheckWidget(QWidget):
         self.active_calculation = (element, snapshot, element.results, show)
         worker.signals.finished.connect(self.finish_calculation, Qt.QueuedConnection)
         if element is self.current_element():
-            self.status.setText(tr("Izračun poteka …"))
+            self.status.show_value(tr("Izračun poteka …"))
         QThreadPool.globalInstance().start(worker)
 
     @Slot(object)
@@ -561,10 +570,13 @@ class ConcreteCheckWidget(QWidget):
         row = next((index for index, item in enumerate(self.task.elements) if item is element), None)
         if (row is not None and element.results is previous_result and element.inputs == snapshot.inputs
                 and element.chosen_reinf == snapshot.chosen_reinf):
-            element.results = {} if error else snapshot.results
-            element.status = NO_RESULT if error else snapshot.status
+            if error:
+                retire_calculation(element, INVALID)
+            else:
+                element.results, element.status, element.calculation = snapshot.results, snapshot.status, snapshot.calculation
             self.elements.setItemText(row, self.element_label(element))
             if element is self.current_element():
+                self.error_field = error.key if isinstance(error, FieldInputError) else None
                 if show:
                     self.mark_invalid_field(self.fields.get(error.key) if isinstance(error, FieldInputError) else None)
                     if error:
@@ -582,14 +594,15 @@ class ConcreteCheckWidget(QWidget):
         if element is None:
             return
         self.mark_invalid_field(None)
+        self.error_field = None
         try:
             calculate_element(self.definition, element)
-        except ValueError as exc:
-            element.results = {}
-            element.status = NO_RESULT
+        except (ValueError, ArithmeticError, TypeError) as exc:
+            retire_calculation(element, INVALID)
             self.elements.setItemText(self.elements.currentIndex(), self.element_label(element))
             self.sections.setCurrentWidget(self.scroll)
             if isinstance(exc, FieldInputError):
+                self.error_field = exc.key
                 self.mark_invalid_field(self.fields.get(exc.key))
             self.render_result(element, str(exc))
             self.changed.emit()
@@ -612,14 +625,27 @@ class ConcreteCheckWidget(QWidget):
             control.setFocus(Qt.OtherFocusReason)
 
     def show_results(self):
-        element = self.current_element()
+        element = visible_element(self.definition, self.current_element())
         if element is not None and element.results:
             self.sections.setCurrentWidget(self.result_page)
             self.result_page.verticalScrollBar().setValue(0)
 
+    def open_governing_context(self):
+        if self._result_error:
+            self.inspection.show_validation(self.error_field, self._result_error)
+            return
+        element = visible_element(self.definition, self.current_element())
+        if element is not None and (checks := element.results.get("checks")):
+            self.inspection.show_check(max(checks, key=lambda row: row["ratio"]), element.results)
+
+    def open_check_context(self, index):
+        element = visible_element(self.definition, self.current_element())
+        if element is not None and 0 <= index < len(checks := element.results.get("checks", ())):
+            self.inspection.show_check(checks[index], element.results)
+
     @Slot()
     def copy_result(self):
-        element = self.current_element()
+        element = visible_element(self.definition, self.current_element())
         if not element or not element.results:
             return
         text = [f"{tr(self.task.title)} · {element.name}", tr(element.status), tr(element.results.get("details", ""))]
@@ -632,8 +658,8 @@ class ConcreteCheckWidget(QWidget):
 
     @Slot()
     def show_trace(self):
-        element = self.current_element()
-        if element is not None:
+        element = visible_element(self.definition, self.current_element())
+        if element is not None and element.results:
             rows = [
                 (tr(field.label), tr(field.display_input(element.inputs.get(field.key, ""))))
                 for field in self.definition.fields
@@ -643,13 +669,17 @@ class ConcreteCheckWidget(QWidget):
                 self, element.name, self.definition.basis, self.definition.sources, rows, element.results,
             )
 
+    def show_previous_result(self):
+        if element := self.current_element():
+            show_previous_calculation(self, element)
+
     @Slot()
     def show_interaction(self):
         from PySide6.QtSvgWidgets import QSvgWidget
         from reportlab.graphics.renderSVG import drawToString
         from betoncheck.reporting.interaction_plot import interaction_drawing
 
-        element = self.current_element()
+        element = visible_element(self.definition, self.current_element())
         interaction = element.results.get("interaction") if element is not None else None
         if not interaction:
             return
@@ -698,15 +728,16 @@ class ConcreteCheckWidget(QWidget):
         element = self.current_element()
         self.render_result(element, self._result_error)
         if self.active_calculation and self.active_calculation[0] is element:
-            self.status.setText(tr("Izračun poteka …"))
+            self.status.show_value(tr("Izračun poteka …"))
 
     def refresh_visualization(self):
         if self.visualization is not None:
-            self.visualization.set_element(self.current_element())
+            self.visualization.set_element(visible_element(self.definition, self.current_element()))
 
     def render_result(self, element: Element | None, error: str = ""):
         self._result_error = error
         self.refresh_visualization()
+        element = visible_element(self.definition, element)
         result = element.results if element is not None else {}
         checks = result.get("checks", [])
         self.trace_button.setEnabled(bool(checks or result.get("steps")))
@@ -719,11 +750,9 @@ class ConcreteCheckWidget(QWidget):
             tr("Prikaži vhodne podatke, formule in vmesne vrednosti.")
             if checks or result.get("steps") else tr("Postopek je na voljo po izračunu.")
         )
-        status = self.definition.summarize_status(result)
+        status = element.status if element is not None else NO_RESULT
         state = {"USTREZA": "pass", "NE USTREZA": "fail", "IZRAČUNANO": "done"}.get(status, "pending")
-        status = tr(status)
-        if state == "pending":
-            status = tr("Pripravljeno za izračun")
+        status = tr("Pripravljeno za izračun" if status == NO_RESULT else status)
         if checks:
             worst = max(checks, key=lambda row: row["ratio"])
             utilization = display_ratio(worst["ratio"])
@@ -734,7 +763,7 @@ class ConcreteCheckWidget(QWidget):
         if error:
             state = "fail"
             status = tr(error)
-        self.status.setText(status if element is not None else tr("Dodajte element za začetek."))
+        self.status.show_value(status if element is not None else tr("Dodajte element za začetek."), linked=bool(checks or error))
         self.status.setProperty("resultState", state)
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
@@ -751,13 +780,15 @@ class ConcreteCheckWidget(QWidget):
             )
             label = QLabel(values[0])
             label.setTextFormat(Qt.PlainText)
+            label.setAttribute(Qt.WA_TransparentForMouseEvents)
             label.setWordWrap(True)
             label.setContentsMargins(8, 3, 8, 3)
-            label.setToolTip(values[0])
+            label.setToolTip(tr("Pokaži formulo, vnos in skico"))
             self.results.setCellWidget(index, 0, label)
-            for column, value in enumerate(values[1:], 1):
-                item = QTableWidgetItem(value)
-                item.setToolTip(value)
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value if column else "")
+                item.setData(Qt.AccessibleTextRole, value)
+                item.setToolTip(tr("Pokaži formulo, vnos in skico"))
                 item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.results.setItem(index, column, item)
         self.results.setVisible(bool(checks))
@@ -776,6 +807,16 @@ class ConcreteCheckWidget(QWidget):
             height += row_height
         self.results.setFixedHeight(height + 4)
 
+
+
+def show_previous_calculation(parent, element):
+    snapshot = element.previous_calculation
+    result = snapshot.get("results") or {}
+    if result:
+        calculated_at = (snapshot.get("calculation") or {}).get("calculated_at", "")
+        show_calculation_trace(parent, element.name, tr("Zgodovinski rezultat"),
+                               tr("Zgodovinski zapis. Za trenutne vhode ponovno izvedite kontrolo."),
+                               [(tr("Posodobljeno"), calculated_at)] if calculated_at else [], result)
 
 
 def show_calculation_trace(parent, element_name: str, basis: str, sources: str, inputs: list, result: dict):

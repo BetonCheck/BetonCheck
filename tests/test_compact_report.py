@@ -21,21 +21,18 @@ class CompactReportTests(unittest.TestCase):
         definition = get("sls_round_nonlinear")
         inputs = definition.default_element_inputs()
         results = definition.run(inputs, {})
-        governing = governing_check(checks_for(definition, {"inputs": inputs, "results": results}))
+        governing = governing_check(checks_for({"inputs": inputs, "results": results}))
         self.assertEqual(governing["label"], "Tlačna napetost betona")
         names = [entry["label"] for entry in select_key_steps(definition.meta.id, results, governing)]
         self.assertEqual(names, ["Koeficient nelinearnega zakona", "Tlačna napetost betona na robu"])
 
-    def test_legacy_shear_report_respects_strict_resistance_limit(self):
+    def test_slab_shear_report_uses_the_same_resistance_limit_as_the_calculation(self):
         definition = get("shear_slab")
-        tests = checks_for(definition, {
-            "inputs": {"VEd_kN": 60},
-            "results": {"VRd_max_kN": 60, "ok_VRdmax": False},
-        })
-        governing = governing_check(tests)
-        self.assertEqual(governing["ratio"], 1)
-        self.assertTrue(governing["strict"])
-        self.assertFalse(governing["passes"])
+        resistance = definition.run({}, {})["VRd_max_kN"]
+        result = definition.run({"VEd_kN": resistance}, {"phi_mm": 22, "n_legs": 4, "st_cm": 10})
+        diagonal = checks_for({"results": result})[0]
+        self.assertEqual(diagonal["ratio"], 1)
+        self.assertTrue(diagonal["passes"])
 
 
 if __name__ == "__main__":

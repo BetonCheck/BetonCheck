@@ -101,8 +101,12 @@ class ConcreteCheck:
     def default_chosen_reinf(self) -> dict:
         return {}
 
+    def normalized_inputs(self, inputs: dict, chosen_reinf: dict) -> dict:
+        values = self.default_element_inputs() | inputs
+        return {field.key: field.read(values) for field in self.fields}
+
     def run(self, inputs: dict, chosen_reinf: dict) -> dict:
-        values = {field.key: field.read(inputs) for field in self.fields}
+        values = self.normalized_inputs(inputs, chosen_reinf)
         evaluation = self.evaluate(values)
         if isinstance(evaluation, dict):
             return evaluation
@@ -114,7 +118,8 @@ class ConcreteCheck:
             return "IZRAČUNANO" if results.get("steps") else NO_RESULT
         return "USTREZA" if all(row["ratio"] <= 1 for row in results["checks"]) else "NE USTREZA"
 
-    def report_chapter(self, task_title: str, elements: list[dict], *, include_sketches: bool = False) -> list:
+    def report_chapter(self, task_title: str, elements: list[dict], *, include_sketches: bool = False,
+                       include_interaction: bool = True) -> list:
         from reportlab.lib import colors
         from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
@@ -124,17 +129,17 @@ class ConcreteCheck:
         font_name = styles["BodyText"].fontName
 
         flow = [Paragraph(escape(task_title), styles["Heading2"])]
-        has_diagram = any(element.get("results", {}).get("interaction") for element in elements)
+        has_diagram = include_interaction and any(element.get("results", {}).get("interaction") for element in elements)
         descriptions = (self.basis, CHECK_SCOPE) if has_diagram else (self.basis, self.meta.description, CHECK_SCOPE)
         for description in descriptions:
             flow.append(Paragraph(escape(report_tr(description).translate(PDF_SYMBOLS)), styles["BodyText"]))
         for index, element in enumerate(elements):
             results = element.get("results", {})
-            interaction = results.get("interaction")
+            interaction = results.get("interaction") if include_interaction else None
             if index and interaction:
                 flow.append(PageBreak())
                 flow.append(Paragraph(escape(task_title), styles["Heading2"]))
-            status = report_tr(self.summarize_status(results))
+            status = report_tr(element.get("status") or self.summarize_status(results))
             name = escape(element.get("name", "Element"))
             flow.append(Paragraph(f"{name} · {status}", styles["Heading3"]))
             inputs = element.get("inputs", {})

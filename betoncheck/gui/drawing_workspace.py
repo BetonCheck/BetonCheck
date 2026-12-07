@@ -1,5 +1,5 @@
 """A shared graphic and inspector layout for calculation editors."""
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QScrollArea, QSplitter, QTabWidget, QVBoxLayout, QWidget
 
 from betoncheck.gui.element_visualization import ElementVisualization
@@ -16,6 +16,8 @@ class DrawingWorkspace(QWidget):
         self.drawing_tab = None
         self.split = False
         self.inspector_width = 0
+        self._inspector_page = inspector.currentWidget()
+        self._prefer_drawing = False
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         if drawing is None:
@@ -46,6 +48,8 @@ class DrawingWorkspace(QWidget):
         self.tab_layout.setContentsMargins(0, 0, 0, 0)
         self.tab_layout.addWidget(drawing)
         localize_tab(inspector, self.drawing_tab, "Skica", workspace_icon("section"), position=2)
+        inspector.currentChanged.connect(self._remember_inspector_page)
+        inspector.tabBarClicked.connect(self._remember_inspector_page)
         drawing.inspector_toggle.toggled.connect(self._toggle_inspector)
 
     def resizeEvent(self, event):
@@ -57,21 +61,37 @@ class DrawingWorkspace(QWidget):
             self.drawing.set_compact_viewport(not wide and event.size().height() < 235)
 
     def set_split(self, wide: bool):
+        if self.drawing_tab is None or wide == self.split:
+            return
         index = self.inspector.indexOf(self.drawing_tab)
         if wide:
+            self._prefer_drawing = self.inspector.currentWidget() is self.drawing_tab
             self.drawing_layout.addWidget(self.drawing)
             self.drawing_host.show()
-            self.inspector.setTabVisible(index, False)
+            with QSignalBlocker(self.inspector):
+                self.inspector.setTabVisible(index, False)
+                if self.inspector.indexOf(self._inspector_page) >= 0:
+                    self.inspector.setCurrentWidget(self._inspector_page)
             self.drawing.inspector_toggle.show()
             self._toggle_inspector(self.drawing.inspector_toggle.isChecked())
         else:
+            show_drawing = self._prefer_drawing or not self.drawing.inspector_toggle.isChecked()
             self.drawing.inspector_toggle.hide()
             self.inspector.show()
             self.tab_layout.addWidget(self.drawing)
-            self.inspector.setTabVisible(index, True)
+            with QSignalBlocker(self.inspector):
+                self.inspector.setTabVisible(index, True)
+                if show_drawing:
+                    self.inspector.setCurrentWidget(self.drawing_tab)
             self.drawing_host.hide()
         self.drawing.show()
         self.split = wide
+
+    def _remember_inspector_page(self, index):
+        page = self.inspector.widget(index)
+        if page is not None and page is not self.drawing_tab:
+            self._inspector_page = page
+            self._prefer_drawing = False
 
     def _toggle_inspector(self, visible):
         self.inspector.setVisible(visible)
@@ -87,5 +107,7 @@ class DrawingWorkspace(QWidget):
             self.inspector_width_changed.emit(self.inspector_width)
 
     def show_drawing(self):
-        if self.drawing_tab is not None and not self.split:
+        if self.split:
+            self._prefer_drawing = True
+        elif self.drawing_tab is not None:
             self.inspector.setCurrentWidget(self.drawing_tab)
