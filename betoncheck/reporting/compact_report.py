@@ -29,7 +29,7 @@ ESSENTIAL_INPUTS = {
     "rc_punching": "h cx cy dx dy VEd beta rho_x rho_y fck edge_gap opening_gap",
     "uls_shear_detail": "b h d V N phi legs s st alpha cot_theta fck",
     "uls_reinforcement": "b h M N n1 n2 phi cover link fck fyk",
-    "sls_rect": "b h N M n diameter nt diameter_top a at fck fyk wmax",
+    "sls_rect": "b h N M n diameter nt diameter_top a at side_axis fck fyk wmax",
     "sls_round": "D N M n diameter a fck fyk wmax",
     "sls_round_nonlinear": "D N M n diameter a fck age bar_selection stress_selection wmax",
     "sls_slenderness": "span b d K fck as_req as_top_req sigma span_cap",
@@ -56,7 +56,7 @@ KEY_STEPS = {
     "uls_reinforcement": ("Statična višina", "Računska natezna armatura", "Dejanska armatura"),
     "sls_rect": ("Višina tlačne cone", "Robna tlačna napetost", "Računska širina razpoke"),
     "sls_round": ("Višina tlačne cone", "Robna tlačna napetost", "Računska širina razpoke"),
-    "sls_round_nonlinear": ("Koeficient nelinearnega zakona", "Deformacija tlačnega roba", "Tlačna napetost betona na robu"),
+    "sls_round_nonlinear": ("Koeficient nelinearnega zakona", "Tlačna napetost betona na robu"),
     "sls_slenderness": ("Dejansko razmerje", "Mejno razmerje"),
     "sls_deflection": ("Največji absolutni moment v razponu", "Največji pomik glede na tetivo podpor", "Mejni pomik"),
     "sls_stress_limits": ("Mejna napetost betona", "Mejna napetost armature"),
@@ -282,6 +282,37 @@ def _inputs(definition, element: dict) -> list[tuple[str, str]]:
             label = "Lezenje φ" if key == "creep" else field.label.split(" · ", 1)[0]
             compact_values.append((label, field.display_input(raw)))
     return compact_values
+
+
+def rectangular_inputs_table(definition, element):
+    styles = report_type_styles()
+    fields = {field.key: field for field in definition.fields}
+    inputs = element.get("inputs") or {}
+
+    def value(key):
+        return fields[key].display_input(inputs.get(key, ""))
+
+    def row_bars(top=False):
+        count, diameter, offset = ("nt", "diameter_top", "at") if top else ("n", "diameter", "a")
+        if value(count) == "0":
+            return "0 palic"
+        return f"{value(count)} × Ø{value(diameter)} · odmik osi {value(offset)}"
+
+    precracking = {"0": "ne", "1": "da"}.get(value("prior"), "–")
+    rows = (
+        ("Prerez", f"b = {value('b')} · h = {value('h')}"),
+        ("Vzdolžna armatura", f"Spodaj {row_bars()} · zgoraj {row_bars(True)}"),
+        ("Bočni odmik osi", value("side_axis")),
+        ("Vplivi", f"N = {value('N')} (+ tlak) · M = {value('M')} (+ nateg spodaj)"),
+        ("Beton", f"fck = {value('fck')} · Ecm = {value('ec')} · fct,eff = {value('fct')}"),
+        ("Jeklo", f"fyk = {value('fyk')} · Es = {value('es')}"),
+        ("Meje in predpostavke",
+         f"Beton {value('kc')} × fck · jeklo {value('ks')} × fyk · wk,mej = {value('wmax')} · kt = {value('kt')} · "
+         f"predhodne razpoke {precracking}"),
+    )
+    cells = [[para("Vhodni podatek", styles["headcell"]), para("Vrednost", styles["headcell"])]]
+    cells.extend([para(label, styles["cell"]), para(text, styles["cell"])] for label, text in rows)
+    return formatted_table(cells, [124, REPORT_WIDTH - 124])
 
 
 def _input_table(values, styles):

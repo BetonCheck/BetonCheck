@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from copy import deepcopy
+from csv import reader
 from html import escape
+from io import StringIO
 
-from PySide6.QtCore import QByteArray, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QByteArray, QThreadPool, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QKeySequence, QShortcut, QUndoStack
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -14,6 +17,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -30,8 +34,10 @@ from PySide6.QtWidgets import (
 
 from betoncheck.core.calculation import calculate_element
 from betoncheck.core.models import Element, TaskInstance
+from betoncheck.gui.calculation_worker import CalculationWorker
 from betoncheck.gui.drawing_workspace import DrawingWorkspace
 from betoncheck.gui.element_visualization import ElementVisualization
+from betoncheck.gui.input_history import InputEdit
 from betoncheck.gui.workspace_icons import workspace_icon
 from betoncheck.tasks.concrete_checks import (
     CHECK_SCOPE,
@@ -58,6 +64,16 @@ class ConcreteCheckWidget(QWidget):
         super().__init__()
         self.task = task
         self.definition = definition
+        self.field_specs = {field.key: field for field in definition.fields}
+        self.history = QUndoStack(self)
+        self.history.setUndoLimit(150)
+        self.edit_session = object()
+        self.active_calculation = None
+        self.queued_calculation = None
+        self.auto_timer = QTimer(self)
+        self.auto_timer.setSingleShot(True)
+        self.auto_timer.setInterval(450)
+        self.auto_timer.timeout.connect(self.request_auto_calculation)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -75,14 +91,19 @@ class ConcreteCheckWidget(QWidget):
         heading.addWidget(self.title_label, 1)
         self.run_button = QPushButton("Izračunaj")
         self.run_button.setObjectName("primaryButton")
-        self.run_button.clicked.connect(self.run_calc)
+        self.run_button.clicked.connect(self.request_calculation)
         self.run_button.setToolTip("Izračunaj kontrolo (Ctrl+Enter)")
         heading.addWidget(self.run_button, 0, Qt.AlignVCenter)
         command_layout.addLayout(heading)
         for key in ("Ctrl+Return", "Ctrl+Enter"):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.setContext(Qt.WidgetWithChildrenShortcut)
-            shortcut.activated.connect(self.run_calc)
+            shortcut.activated.connect(self.request_calculation)
+        self.auto_calc = QPushButton("Samodejni izračun")
+        self.auto_calc.setCheckable(True)
+        self.auto_calc.setToolTip("Ponovi kontrolo po končanem urejanju vhodnih podatkov")
+        self.auto_calc.toggled.connect(self.toggle_auto_calculation)
+        heading.addWidget(self.auto_calc)
 
         controls = QHBoxLayout()
         controls.setSpacing(6)
@@ -103,6 +124,20 @@ class ConcreteCheckWidget(QWidget):
         options = QPushButton("Možnosti")
         options.setToolTip("Možnosti izbranega elementa")
         menu = QMenu(options)
+        for action, shortcuts in (
+            (self.history.createUndoAction(self, "Razveljavi"), ["Ctrl+Z"]),
+            (self.history.createRedoAction(self, "Uveljavi znova"), ["Ctrl+Y", "Ctrl+Shift+Z"]),
+        ):
+            action.setShortcuts([QKeySequence(key) for key in shortcuts])
+            action.setShortcutContext(Qt.WidgetWithChildrenShortcut)
+            self.addAction(action)
+            menu.addAction(action)
+        menu.addSeparator()
+        paste = menu.addAction("Prilepi parametre iz Excela …", self.paste_parameters)
+        paste.setShortcut(QKeySequence("Ctrl+Shift+V"))
+        paste.setShortcutContext(Qt.WidgetWithChildrenShortcut)
+        self.addAction(paste)
+        menu.addSeparator()
         self.duplicate = menu.addAction("Podvoji vhodne podatke", self.duplicate_element)
         if definition.examples:
             examples = menu.addMenu("Referenčni primeri")
@@ -183,6 +218,9 @@ class ConcreteCheckWidget(QWidget):
         self.span_charts_button = QPushButton("Diagrami razpona")
         self.span_charts_button.clicked.connect(self.show_span_charts)
         actions.addWidget(self.span_charts_button)
+        self.stress_chart_button = QPushButton("Diagram napetosti")
+        self.stress_chart_button.clicked.connect(self.show_section_stress)
+        actions.addWidget(self.stress_chart_button)
         self.copy_button = QPushButton("Kopiraj")
         self.copy_button.setToolTip("Kopiraj povzetek in rezultate kontrole")
         self.copy_button.clicked.connect(self.copy_result)
@@ -213,7 +251,7 @@ class ConcreteCheckWidget(QWidget):
         result_layout.addStretch()
 
         self.visualization = (
-            ElementVisualization(definition)
+            ElementVisualization(definition, edit_parameter=self.edit_from_drawing)
             if ElementVisualization.supports(definition.meta.id) else None
         )
 
@@ -248,16 +286,18 @@ class ConcreteCheckWidget(QWidget):
             edit.setMinimumContentsLength(10)
             edit.setPlaceholderText("Izberite možnost")
             edit.addItems(field.choices)
-            edit.activated.connect(self.invalidate_result)
+            edit.activated.connect(lambda index, key=field.key: self.edit_input(key, index + 1))
         else:
             edit = QLineEdit()
-            edit.setMaxLength(32)
+            edit.setMaxLength(128)
             edit.setAlignment(Qt.AlignRight)
             if field.optional or field.default is None:
                 edit.setPlaceholderText("Neobvezno")
-            edit.setToolTip(f"Dovoljeni razpon {field.minimum:g}–{field.maximum:g} {field.unit}".rstrip())
-            edit.textEdited.connect(self.invalidate_result)
-            edit.returnPressed.connect(self.run_calc)
+            edit.setToolTip(f"Dovoljeni razpon {field.minimum:g}–{field.maximum:g} {field.unit}".rstrip()
+                            + "\nVnesete lahko tudi izraz, denimo 2 × 15 cm za dolžino.")
+            edit.textEdited.connect(lambda value, key=field.key: self.edit_input(key, value, self.edit_session))
+            edit.editingFinished.connect(self.end_edit_session)
+            edit.returnPressed.connect(self.request_calculation)
         edit.setObjectName(field.key)
         self.fields[field.key] = edit
         text = f"{field.label} [{field.unit}]" if field.unit else field.label
@@ -327,6 +367,7 @@ class ConcreteCheckWidget(QWidget):
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
         )
         if answer == QMessageBox.Yes:
+            self.history.clear()
             row = self.elements.currentIndex()
             self.task.elements.pop(row)
             self.elements.removeItem(row)
@@ -344,6 +385,8 @@ class ConcreteCheckWidget(QWidget):
 
     @Slot(int)
     def load_element(self, _row: int):
+        self.auto_timer.stop()
+        self.end_edit_session()
         element = self.current_element()
         self.form_section.setEnabled(element is not None)
         self.run_button.setEnabled(element is not None)
@@ -353,37 +396,151 @@ class ConcreteCheckWidget(QWidget):
         if element is not None:
             self.name.setText(element.name)
             for key, edit in self.fields.items():
-                value = str(element.inputs.get(key, "")).replace(".", ",")
-                if isinstance(edit, QComboBox):
-                    try:
-                        index = int(float(value.replace(",", "."))) - 1
-                    except (ValueError, OverflowError):
-                        index = -1
-                    edit.setCurrentIndex(index if 0 <= index < edit.count() else -1)
-                else:
-                    edit.setText(value)
+                self.sync_input(element, key, edit)
         self.render_result(element)
         if (not element or not element.results) and self.sections.currentWidget() is self.result_page:
             self.sections.setCurrentWidget(self.scroll)
         self.scroll.verticalScrollBar().setValue(0)
 
-    @Slot(str)
-    @Slot(int)
-    def invalidate_result(self, _value):
+    def end_edit_session(self):
+        self.edit_session = object()
+
+    def edit_input(self, key, value, session=None):
+        element = self.current_element()
+        if element is not None and element.inputs.get(key) != value:
+            self.history.push(InputEdit(element, key, value, f"vnos {self.field_specs[key].label}",
+                                        self.input_changed, session))
+
+    def edit_from_drawing(self, key: str, raw: str):
+        self.edit_input(key, self.parameter_value(key, raw))
+
+    def parameter_value(self, key: str, raw: str):
+        field = self.field_specs[key]
+        value = field.read({key: raw})
+        if key in {"n", "nt"} and value is not None and value != int(value):
+            raise FieldInputError(key, f"{field.label} — vnesite celo število.")
+        return "" if value is None else format(value, ".14g").replace(".", ",")
+
+    def paste_parameters(self):
+        if self.current_element() is None:
+            return
+        keys = ", ".join(self.field_specs)
+        text, accepted = QInputDialog.getMultiLineText(
+            self, "Prilepi parametre iz Excela",
+            "Kopirajte dva stolpca. Prvi naj vsebuje oznako parametra, drugi vrednost.\n"
+            f"Oznake za izbrano kontrolo: {keys}",
+            QApplication.clipboard().text()[:12_000],
+        )
+        if not accepted:
+            return
+        try:
+            self.apply_parameter_table(text)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Prilepi parametre", str(exc))
+
+    def apply_parameter_table(self, text: str):
         element = self.current_element()
         if element is None:
             return
-        element.inputs = {
-            key: (edit.currentIndex() + 1 if edit.currentIndex() >= 0 else "")
-            if isinstance(edit, QComboBox) else edit.text()
-            for key, edit in self.fields.items()
-        }
+        values = {}
+        for line, row in enumerate(reader(StringIO(text), delimiter="\t"), 1):
+            if not any(cell.strip() for cell in row):
+                continue
+            if len(row) != 2:
+                raise ValueError(f"Vrstica {line} mora imeti dva stolpca.")
+            key, raw = (cell.strip() for cell in row)
+            if line == 1 and key.casefold() == "parameter" and raw.casefold() in {"vrednost", "value"}:
+                continue
+            if key not in self.field_specs or key in values:
+                raise ValueError(f"Vrstica {line} vsebuje neznano ali ponovljeno oznako »{key}«.")
+            values[key] = self.parameter_value(key, raw)
+        changes = {key: value for key, value in values.items() if element.inputs.get(key) != value}
+        if changes:
+            self.history.beginMacro("vnos parametrov iz Excela")
+            for key, value in changes.items():
+                self.edit_input(key, value)
+            self.history.endMacro()
+
+    def sync_input(self, element, key, edit):
+        raw = element.inputs.get(key, "")
+        value = str(raw).replace(".", ",") if isinstance(raw, float) else str(raw)
+        if isinstance(edit, QComboBox):
+            try:
+                number = self.field_specs[key].read(element.inputs)
+            except FieldInputError:
+                number = None
+            edit.setCurrentIndex(int(number) - 1 if number is not None else -1)
+        elif edit.text() != value:
+            edit.setText(value)
+
+    def input_changed(self, element: Element, key: str):
         element.results = {}
         element.status = NO_RESULT
-        self.elements.setItemText(self.elements.currentIndex(), self.element_label(element))
-        self.mark_invalid_field(None)
-        self.render_result(element)
+        row = next(index for index, item in enumerate(self.task.elements) if item is element)
+        self.elements.setItemText(row, self.element_label(element))
+        if element is self.current_element():
+            self.sync_input(element, key, self.fields[key])
+            self.mark_invalid_field(None)
+            self.render_result(element)
+            if self.auto_calc.isChecked():
+                self.auto_timer.start()
         self.changed.emit()
+
+    @Slot(bool)
+    def toggle_auto_calculation(self, enabled):
+        if enabled:
+            self.auto_timer.start()
+        else:
+            self.auto_timer.stop()
+            if self.queued_calculation and not self.queued_calculation[1]:
+                self.queued_calculation = None
+
+    @Slot()
+    def request_calculation(self):
+        self.auto_timer.stop()
+        self.start_calculation(self.current_element(), True)
+
+    @Slot()
+    def request_auto_calculation(self):
+        self.start_calculation(self.current_element(), False)
+
+    def start_calculation(self, element, show):
+        if element is None:
+            return
+        if self.active_calculation:
+            self.queued_calculation = (element, show)
+            return
+        snapshot = deepcopy(element)
+        worker = CalculationWorker(self.definition, snapshot)
+        self.active_calculation = (element, snapshot, element.results, show)
+        worker.signals.finished.connect(self.finish_calculation, Qt.QueuedConnection)
+        if element is self.current_element():
+            self.status.setText("Izračun poteka …")
+        QThreadPool.globalInstance().start(worker)
+
+    @Slot(object)
+    def finish_calculation(self, error):
+        element, snapshot, previous_result, show = self.active_calculation
+        self.active_calculation = None
+        queued = self.queued_calculation
+        self.queued_calculation = None
+        row = next((index for index, item in enumerate(self.task.elements) if item is element), None)
+        if (row is not None and element.results is previous_result and element.inputs == snapshot.inputs
+                and element.chosen_reinf == snapshot.chosen_reinf):
+            element.results = {} if error else snapshot.results
+            element.status = NO_RESULT if error else snapshot.status
+            self.elements.setItemText(row, self.element_label(element))
+            if element is self.current_element():
+                if show:
+                    self.mark_invalid_field(self.fields.get(error.key) if isinstance(error, FieldInputError) else None)
+                    if error:
+                        self.sections.setCurrentWidget(self.scroll)
+                self.render_result(element, str(error) if error else "")
+                if show and not error:
+                    self.show_results()
+            self.changed.emit()
+        if queued and any(item is queued[0] for item in self.task.elements):
+            self.start_calculation(*queued)
 
     @Slot()
     def run_calc(self):
@@ -491,6 +648,11 @@ class ConcreteCheckWidget(QWidget):
             self.visualization.show_mode("deflections")
             self.drawing_workspace.show_drawing()
 
+    def show_section_stress(self):
+        if self.visualization is not None:
+            self.visualization.show_mode("stress")
+            self.drawing_workspace.show_drawing()
+
     def sync_results(self):
         for index, element in enumerate(self.task.elements):
             self.elements.setItemText(index, self.element_label(element))
@@ -509,6 +671,7 @@ class ConcreteCheckWidget(QWidget):
         self.copy_button.setText("Kopiraj")
         self.interaction_button.setVisible(bool(result.get("interaction")))
         self.span_charts_button.setVisible(bool(result.get("span_profile")))
+        self.stress_chart_button.setVisible(bool(result.get("section_profile")))
         self.trace_button.setToolTip(
             "Prikaži vhodne podatke, formule in vmesne vrednosti."
             if checks or result.get("steps") else "Postopek je na voljo po izračunu."

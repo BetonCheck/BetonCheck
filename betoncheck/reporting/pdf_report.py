@@ -151,14 +151,18 @@ def build_project_report_pdf(
         worst = governing_check([row for element in elements for row in checks_for(definition, element)])
         status = next((name for name in ("NE USTREZA", "NEIZVEDENO", "USTREZA", "IZRAČUNANO") if counts[name]), "NEIZVEDENO")
         destination = f"kontrola-{index}"
-        title_link = Paragraph(
-            f'<link href="#{destination}" color="{ACCENT.hexval()}">{index:02d}  {escape(title)}</link>', styles["cell"]
-        )
+        level = task.get("report_level", "detailed" if detailed else "standard")
+        heading = f"{index:02d}  {escape(title)}"
+        if level != "summary":
+            heading = f'<link href="#{destination}" color="{ACCENT.hexval()}">{heading}</link>'
+        title_link = Paragraph(heading, styles["cell"])
         ratio = "–" if worst is None else display_ratio(worst["ratio"]) if isfinite(worst["ratio"]) else "∞"
         rows.append([title_link, para(str(len(elements)), styles["cell"]), para(ratio, styles["cell"]),
                      status_badge(status, styles["cell"])])
         bookmark = ChapterBookmark(destination, title)
-        if detailed:
+        if level == "summary":
+            continue
+        if level == "detailed":
             chapter = (
                 definition.report_chapter(title, elements, include_sketches=True)
                 if include_sketches and element_views(definition.meta.id) else definition.report_chapter(title, elements)
@@ -176,6 +180,14 @@ def build_project_report_pdf(
         ])
     else:
         flow.append(para("V poročilo ni vključena nobena kontrola.", styles["body"]))
+    omitted_chapters = project_dict.get("omitted_chapters", 0)
+    omitted_elements = project_dict.get("omitted_elements", 0)
+    if omitted_chapters or omitted_elements:
+        omitted_failures = project_dict.get("omitted_failures", 0)
+        exclusion = f"Izpuščeno iz poročila · poglavja {omitted_chapters}, elementi {omitted_elements}."
+        flow.extend([Spacer(1, 7), para(exclusion, styles["body"])])
+        if omitted_failures:
+            flow.append(para(f"Med izpuščenimi elementi jih {omitted_failures} ne ustreza kontroli.", styles["body"]))
     flow.extend([Spacer(1, 5), para(CHECK_SCOPE, styles["caption"]), Spacer(1, 15), *chapters])
 
     with TemporaryDirectory(prefix=".betoncheck-pdf-", dir=out_path.parent) as temp_dir:

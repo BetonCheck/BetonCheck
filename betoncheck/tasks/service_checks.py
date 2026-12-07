@@ -10,7 +10,7 @@ from betoncheck.core.service_section import (
 )
 
 from .base import TaskMeta
-from .concrete_checks import ConcreteCheck, Field, check, display_value, step
+from .concrete_checks import ConcreteCheck, Field, FieldInputError, check, display_value, step
 
 
 SERVICE_BASIS = "MSU · EN 1992-1-1:2004 + AC:2010, poglavje 7 (prva generacija)."
@@ -89,7 +89,29 @@ def circular_section(v: dict) -> Section:
     return round_section(v["D"], radius, count, bar_area(v["diameter"]))
 
 
+def validate_rectangular_rows(v: dict) -> None:
+    """Check that the two layers fit the section and do not touch."""
+    for count, diameter, offset in (("n", "diameter", "a"), ("nt", "diameter_top", "at")):
+        if not v[count]:
+            continue
+        if v[diameter] >= 2 * v[offset]:
+            raise FieldInputError(offset, "Odmik osi mora biti večji od polmera palice.")
+        if v[count] == 1:
+            if v[diameter] >= v["b"]:
+                raise FieldInputError("b", "Sredinska palica mora ležati znotraj prereza.")
+            continue
+        side_axis = v["side_axis"]
+        if side_axis <= v[diameter] / 2 or 2 * side_axis >= v["b"]:
+            raise FieldInputError("side_axis", "Osi skrajnih palic morajo ležati znotraj prereza za najmanj polmer palice.")
+        if (v["b"] - 2 * side_axis) / (v[count] - 1) <= v[diameter]:
+            raise FieldInputError(count, "Med palicami v tem sloju mora ostati pozitivna svetla razdalja.")
+    if v["nt"] and v["h"] - v["at"] - v["a"] <= (v["diameter"] + v["diameter_top"]) / 2:
+        raise FieldInputError("at", "Zgornji in spodnji sloj zasedata isti del višine prereza.")
+
+
 def stress_and_crack(v: dict, circular: bool = False):
+    if not circular:
+        validate_rectangular_rows(v)
     section = circular_section(v) if circular else rect_section(v)
     ec, es, h = v["ec"], v["es"], section.height
     normal, moment = v["N"] * 1000, v["M"] * 1e6
@@ -114,11 +136,7 @@ def stress_and_crack(v: dict, circular: bool = False):
         cover = a - diameter / 2
         # The entered side distance is measured to the axis of the outer bars.
         side_axis = v["side_axis"]
-        if n and (side_axis <= diameter / 2 or 2 * side_axis >= section.width):
-            raise ValueError("Preverite odmik osi skrajne palice od bočnega roba.")
         spacing = (section.width - 2 * side_axis) / (n - 1) if n > 1 else float("inf")
-        if n > 1 and spacing <= diameter:
-            raise ValueError("Vzdolžne palice se pri tem bočnem odmiku prekrivajo.")
 
     checks = [
         check("Tlačna napetost betona", result.compression, v["kc"] * v["fck"], "MPa"),
@@ -172,6 +190,7 @@ def stress_and_crack(v: dict, circular: bool = False):
         delta = max((sigma - v["kt"] * v["fct"] * (1 + es / ec * rho) / rho) / es, 0.6 * sigma / es)
         width = sr * delta
         steps.extend([
+            step("Krovni sloj vzdolžne armature", "c = a − φ / 2 (EC2 7.3.4)", cover, "mm"),
             step("Višina učinkovitega območja", depth_formula, effective_depth, "mm"),
             step("Učinkovita površina betona", "Ac,eff = integral širine prereza čez hc,eff", area_effective, "mm²"),
             step("Delež armature v učinkovitem območju", "rho_p,eff = As,eff / Ac,eff", rho),
@@ -200,7 +219,21 @@ def stress_and_crack(v: dict, circular: bool = False):
     condition = "Razpokan prerez" if cracked else "Nerazpokan prerez"
     if result.reversed_axes:
         condition += ", lokalne koordinate so obrnjene glede na vnos prereza"
-    return checks, condition + ". Jeklo in tlačeni beton sta modelirana linearno elastično.", steps
+    details = condition + ". Jeklo in tlačeni beton sta modelirana linearno elastično."
+    if circular:
+        return checks, details, steps
+    ordinate = (lambda depth: h - depth) if result.reversed_axes else (lambda depth: depth)
+    concrete = [[0, result.stress_top], [h, result.stress_bottom]]
+    if 0 < result.depth < h:
+        concrete.insert(1, [result.depth, 0])
+    return {
+        "checks": checks, "details": details, "steps": steps,
+        "section_profile": {
+            "concrete": sorted([ordinate(y), stress] for y, stress in concrete),
+            "steel": sorted([ordinate(y), stress] for (y, _), stress in zip(oriented.bars, result.stresses_steel)),
+            "axis": ordinate(result.depth) if 0 < result.depth < h else None,
+        },
+    }
 
 
 def slenderness(v: dict):
@@ -363,7 +396,13 @@ SERVICE_CHECKS = (
         stress_and_crack, SERVICE_BASIS,
         "EC2 7.2 in 7.3.4. Primeri iz MSU_Napetosti, MSU_Razpoke, Kontrola_razpok_napetosti, "
         "pravokotni_MSN+MSU(napetosti,razpoke,l_d), kontrola_napetosti_razpok_v2 in obeh paviljonskih preglednic. "
-        "Račun napetosti in deformacij 2023 uporablja enak tip ravnotežja; tam je moment podan glede na natezno armaturo.",
+        "Račun napetosti in deformacij 2023 uporablja enak tip ravnotežja; tam je moment podan glede na natezno armaturo. "
+        "Pri primeru MSU_Razpoke je v Excelu c = 30 mm. Po SIST EN 1992-1-1, 7.3.4, je za vzdolžno palico c = 40 mm.",
+        (("MSU_Razpoke · AB prerez 300 × 600", {
+            "M": 162.1, "N": 0, "b": 300, "h": 600, "a": 48, "n": 7, "diameter": 16,
+            "nt": 0, "side_axis": 48, "fck": 35, "fct": 3.2, "ec": 34000, "es": 200000,
+            "kt": 0.4, "wmax": 0.3,
+        }),),
     ),
     ConcreteCheck(
         TaskMeta("sls_round", "MSU · Krožni prerez – napetosti in razpoke",

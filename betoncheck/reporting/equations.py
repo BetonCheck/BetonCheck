@@ -40,7 +40,7 @@ SYMBOLS = {
 }
 OPERATORS = {"sqrt": "√", "integral": "∫", "suma": "∑"}
 _WORD = r"[A-Za-zČŠŽčšž][A-Za-zČŠŽčšž0-9_]*"
-_TOKEN = re.compile(rf"{_WORD}(?:,{_WORD})*|\\^\\([^()]+\\)|\\^(?:[+-]?\\d+(?:[,.]\\d+)?|{_WORD})")
+_TOKEN = re.compile(rf"{_WORD}(?:,{_WORD})*|\^\([^()]+\)|\^(?:[+-]?\d+(?:[,.]\d+)?|{_WORD})")
 _INDEXES = set("c cs d dur e eff ef i inst j k l lim max mej min neto nom p rač req rqd s t y z razd dej".split())
 _PAIRS = {"(": ")", "[": "]", "{": "}"}
 

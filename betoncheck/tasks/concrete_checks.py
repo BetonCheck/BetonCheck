@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Callable
 from xml.sax.saxutils import escape
 
+from betoncheck.core.numeric_input import parse_number
+
 from .base import TaskMeta
 
 
@@ -47,9 +49,9 @@ class Field:
         if not raw and (self.default is None or self.optional):
             return None
         try:
-            value = float(raw.replace(",", "."))
+            value = float(raw.replace(",", ".")) if self.choices else parse_number(raw, self.unit)
         except ValueError:
-            raise FieldInputError(self.key, f"{self.label} — vnesite število.") from None
+            raise FieldInputError(self.key, f"{self.label} — vnesite število ali računski izraz z ustrezno enoto.") from None
         if not isfinite(value) or not self.minimum <= value <= self.maximum:
             bounds = f"{self.minimum:g} do {self.maximum:g} {self.unit}".rstrip()
             raise FieldInputError(self.key, f"{self.label} — dovoljeni razpon je {bounds}.")
@@ -58,11 +60,13 @@ class Field:
         return value
 
     def display_input(self, value) -> str:
-        raw = str(value).strip()[:32]
+        raw = str(value).strip()
         try:
-            number = float(raw.replace(",", "."))
+            number = self.read({self.key: raw})
         except ValueError:
-            return f"{raw} {self.unit}".rstrip() if raw else "–"
+            return f"{raw[:32]} {self.unit}".rstrip() if raw else "–"
+        if number is None:
+            return "–"
         if self.choices:
             if number.is_integer() and 1 <= number <= len(self.choices):
                 return self.choices[int(number) - 1]
@@ -137,7 +141,11 @@ class ConcreteCheck:
             for field in self.fields:
                 input_pairs.append(f"{field.label} = {field.display_input(inputs.get(field.key, ''))}")
             input_text = Paragraph(escape("  |  ".join(input_pairs).translate(PDF_SYMBOLS)), styles["BodyText"])
-            if not interaction:
+            if self.meta.id == "sls_rect":
+                from betoncheck.reporting.compact_report import rectangular_inputs_table
+
+                flow.extend([rectangular_inputs_table(self, element), Spacer(1, 5)])
+            elif not interaction:
                 flow.append(input_text)
             if not results.get("checks"):
                 if results.get("steps"):

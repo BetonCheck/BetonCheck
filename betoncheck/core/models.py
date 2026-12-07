@@ -23,6 +23,29 @@ def result_status(status: str, results: dict) -> str:
     return {"OK": "USTREZA", "NI OK": "NE USTREZA"}.get(status, status)
 
 
+def _report_configuration(value) -> dict:
+    if not isinstance(value, dict):
+        return {}
+    settings = {}
+    for key, expected in (("level", str), ("sketches", bool)):
+        if isinstance(value.get(key), expected):
+            settings[key] = value[key]
+    if isinstance(order := value.get("order"), list):
+        settings["order"] = list(dict.fromkeys(key for key in order if isinstance(key, str)))
+    if isinstance(chapters := value.get("chapters"), dict):
+        settings["chapters"] = {}
+        for key, chapter in chapters.items():
+            if not isinstance(key, str) or not isinstance(chapter, dict):
+                continue
+            options = {}
+            if isinstance(chapter.get("level"), str):
+                options["level"] = chapter["level"]
+            if isinstance(excluded := chapter.get("excluded_elements"), list):
+                options["excluded_elements"] = [element for element in excluded if isinstance(element, str)]
+            settings["chapters"][key] = options
+    return settings
+
+
 @dataclass
 class Element:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
@@ -54,6 +77,7 @@ class Project:
     revision: str = ""
     client: str = ""
     report_notes: str = ""
+    report_configuration: Dict[str, Any] = field(default_factory=dict)
 
     def touch(self) -> None:
         self.modified_at = _now_iso()
@@ -71,6 +95,7 @@ class Project:
             "revision": self.revision,
             "client": self.client,
             "report_notes": self.report_notes,
+            "report_configuration": self.report_configuration,
             "tasks": [
                 {
                     "id": t.id,
@@ -108,6 +133,7 @@ class Project:
             revision=str(d.get("revision") or ""),
             client=str(d.get("client") or ""),
             report_notes=str(d.get("report_notes") or ""),
+            report_configuration=_report_configuration(d.get("report_configuration")),
         )
         for td in d.get("tasks", []):
             t = TaskInstance(

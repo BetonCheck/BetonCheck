@@ -56,6 +56,7 @@ from betoncheck.gui.shear_slab_widget import ShearSlabWidget
 from betoncheck.gui.styling import THEME_STYLES, UI_METRICS
 from betoncheck.gui.workspace_icons import brand_icon, workspace_icon
 from betoncheck.reporting.pdf_report import build_project_report_pdf
+from betoncheck.reporting.report_selection import prepare_report
 from betoncheck.tasks.concrete_checks import ConcreteCheck
 from betoncheck.tasks.registry import all_tasks
 from betoncheck.versioning import APP_VERSION
@@ -1240,10 +1241,12 @@ class MainWindow(QMainWindow):
         navigation.setChecked(True)
         export = self._workspace_command("Izvozi PDF", "paper",
                                          lambda: self.export_workspace_report(self._workspace_for_tab(page)))
+        report_editor = self._workspace_command("Uredi poročilo", "detail",
+                                                lambda: self.open_fixed_page("report_editor", self._workspace_for_tab(page)))
         ribbon_layout.addWidget(self._command_group("Projekt", save))
         ribbon_layout.addWidget(self._command_group("Kontrole", add, results))
         ribbon_layout.addWidget(self._command_group("Prikaz", navigation))
-        ribbon_layout.addWidget(self._command_group("Poročilo", export))
+        ribbon_layout.addWidget(self._command_group("Poročilo", report_editor, export))
         ribbon_layout.addStretch()
         root.addWidget(ribbon)
 
@@ -1948,7 +1951,7 @@ class MainWindow(QMainWindow):
         self._mark_navigation_group(system)
         tree.addTopLevelItem(system)
 
-        for title, item_id in (("Podatki o projektu", "project_info"),):
+        for title, item_id in (("Podatki o projektu", "project_info"), ("Urejevalnik poročila", "report_editor")):
             child = QTreeWidgetItem([title])
             child.setData(0, Qt.UserRole, ("fixed", item_id))
             child.setIcon(0, workspace_icon("paper"))
@@ -2015,7 +2018,9 @@ class MainWindow(QMainWindow):
         elif kind == "fixed":
             self.open_fixed_page(obj_id, ws)
 
-    def open_fixed_page(self, fixed_id: str, ws: WorkspaceProject):
+    def open_fixed_page(self, fixed_id: str, ws: WorkspaceProject | None):
+        if ws is None:
+            return
         self._rebuild_task_tab_index(ws)
         existing_tab_index = ws.fixed_tab_by_id.get(fixed_id)
         if existing_tab_index is not None and existing_tab_index < ws.ui.task_tabs.count():
@@ -2033,6 +2038,15 @@ class MainWindow(QMainWindow):
             w.export_requested.connect(lambda: self.export_workspace_report(ws))
             w.calculate_requested.connect(lambda element_ids: self._calculate_pending(ws, w, element_ids))
             tab_title = "Pregled kontrol"
+        elif fixed_id == "report_editor":
+            from betoncheck.gui.report_editor import ReportEditor
+
+            w = ReportEditor(ws.project, lambda: ws.project_dir,
+                             lambda: (self.include_report_sketches, self.detailed_pdf_report),
+                             set_inclusion=lambda task, checked: self._set_control_inclusion(ws, task, checked))
+            w.changed.connect(lambda: self._refresh_workspace_status(ws))
+            w.export_requested.connect(lambda: self.export_workspace_report(ws))
+            tab_title = "Urejevalnik poročila"
         else:
             w = QWidget()
             lay = QVBoxLayout(w)
@@ -2287,11 +2301,9 @@ class MainWindow(QMainWindow):
         if not self._save_workspace(ws):
             return
         try:
-            report_project = ws.project.to_dict()
-            if ws.project.company_logo_path:
-                report_project["company_logo_path"] = str(ws.project_dir / ws.project.company_logo_path)
-            build_project_report_pdf(out, report_project, include_sketches=self.include_report_sketches,
-                                     detailed=self.detailed_pdf_report)
+            report_project = prepare_report(ws.project.to_dict(), ws.project_dir,
+                                            sketches=self.include_report_sketches, detailed=self.detailed_pdf_report)
+            build_project_report_pdf(out, report_project, include_sketches=report_project["report_sketches"])
             QMessageBox.information(self, "BetonCheck", "PDF-poročilo je shranjeno.")
         except PermissionError:
             QMessageBox.critical(

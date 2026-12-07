@@ -25,7 +25,7 @@ class SketchExportTests(unittest.TestCase):
                         name="Čelni prerez & opombe", inputs=definition.default_element_inputs(),
                         chosen_reinf=definition.default_chosen_reinf(),
                     )
-                    if mode in {"moment", "deflections"}:
+                    if mode in {"moment", "deflections", "stress"}:
                         calculate_element(definition, element)
                     diagram = ElementDiagram(definition, element)
                     svg = diagram.svg(mode)
