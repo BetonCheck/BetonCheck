@@ -1,0 +1,113 @@
+{
+  "version": "0.1.0",
+  "id": "dfce83dfddbe4cfd9deec75b96c7bd2b",
+  "name": "vbnn",
+  "created_at": "2026-12-07T09:19:26",
+  "modified_at": "2026-12-07T09:19:26",
+  "author": "",
+  "company_logo_path": "",
+  "reference": "",
+  "revision": "",
+  "client": "",
+  "report_notes": "",
+  "report_configuration": {},
+  "tasks": [
+    {
+      "id": "b17e2dc6ce464a18aadc68a043020f75",
+      "definition_id": "ec2_column_second_order",
+      "title": "MSN · Steber – učinki drugega reda",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "e7a3049581b44a19ae9b726b0ae92c72",
+          "name": "Element 1",
+          "inputs": {
+            "b": 400,
+            "h": 500,
+            "as_top": 1256.637,
+            "as_bottom": 1256.637,
+            "a_top": 50,
+            "a_bottom": 50,
+            "l0": 5.25,
+            "N": 1865,
+            "M0": 106,
+            "Mqp": 41,
+            "creep": 2.5,
+            "rm": 1,
+            "c0": 12,
+            "ec": 33000,
+            "gamma_e": 1.2,
+            "lambda_override": "",
+            "fck": 30,
+            "gamma_c": 1.5,
+            "alpha_cc": 1,
+            "fyk": 500,
+            "gamma_s": 1.15,
+            "es": 200000
+          },
+          "chosen_reinf": {},
+          "results": {},
+          "status": "NEIZVEDENO"
+        }
+      ]
+    },
+    {
+      "id": "81d3162d4aac4c36a7fce8ac040543bf",
+      "definition_id": "ec2_rect_uls",
+      "title": "MSN · Pravokotni prerez – interakcija N–M",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "7acb8f09979f4db6a0298e05f61f241a",
+          "name": "Element 1",
+          "inputs": {
+            "b": 400,
+            "h": 500,
+            "as_top": 1256.637,
+            "as_bottom": 1256.637,
+            "a_top": 50,
+            "a_bottom": 50,
+            "N": 500,
+            "M": 100,
+            "fck": 30,
+            "gamma_c": 1.5,
+            "alpha_cc": 1,
+            "fyk": 500,
+            "gamma_s": 1.15,
+            "es": 200000
+          },
+          "chosen_reinf": {},
+          "results": {},
+          "status": "NEIZVEDENO"
+        }
+      ]
+    },
+    {
+      "id": "e2dc0a4d2d5648b6b1a18ead43de2170",
+      "definition_id": "ec2_anchorage",
+      "title": "Detajliranje · Sidranje in preklopi",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "907e195ff2aa47088bfe236abdf446ac",
+          "name": "Element 1",
+          "inputs": {
+            "mode": 1,
+            "bond": 1,
+            "phi": 16,
+            "sigma": 430,
+            "fctm": 2.9,
+            "gamma_c": 1.5,
+            "fyk": 500,
+            "gamma_s": 1.15,
+            "lap_pct": 50,
+            "available": 800
+          },
+          "chosen_reinf": {},
+          "results": {},
+          "status": "NEIZVEDENO"
+        }
+      ]
+    }
+  ]
+}

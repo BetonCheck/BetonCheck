@@ -1,38 +1,21 @@
 from __future__ import annotations
 
 from string import Template
+from pathlib import Path
+
+from PySide6.QtGui import QColor, QPalette
+
+from betoncheck.design import COLORS
 
 
 UI_METRICS = {
     "pane_gap": 5,
     "side_panel_content_width": 286,
-    "side_panel_padding": 12,
 }
-
-PALETTES = {
-    "light": {
-        "window": "#e9edf3", "chrome": "#f0f3f8", "panel": "#f7f9fc", "surface": "#ffffff",
-        "raised": "#e9eef6", "edge": "#c8d3e2", "soft_edge": "#dce4ef", "text": "#17273e",
-        "muted": "#4c5f78", "accent": "#154eab", "focus": "#3676cf", "hover": "#dce8f8",
-        "selected": "#d6e5fa", "button": "#1857b6", "button_hover": "#104594", "scroll": "#9caec6",
-        "pass_bg": "#e7f2eb", "pass_fg": "#235637", "error_bg": "#fceaea", "error": "#a12934",
-        "warn": "#845214", "done_bg": "#e1ecfd",
-    },
-    "dark": {
-        "window": "#121b28", "chrome": "#182334", "panel": "#192637", "surface": "#202e41",
-        "raised": "#25354b", "edge": "#3e526d", "soft_edge": "#30425a", "text": "#e6eefb",
-        "muted": "#a8bad2", "accent": "#9ec4ff", "focus": "#649cf1", "hover": "#2b4668",
-        "selected": "#304d74", "button": "#225cac", "button_hover": "#306fc6", "scroll": "#5c7495",
-        "pass_bg": "#213a33", "pass_fg": "#b6ebca", "error_bg": "#482933", "error": "#ffb5b4",
-        "warn": "#f8c677", "done_bg": "#223c5d",
-    },
-}
-
 
 _STYLESHEET = Template("""
 QWidget {
     color: $text;
-    background-color: $window;
     font-family: "Segoe UI";
     font-size: 13px;
 }
@@ -43,11 +26,11 @@ QLabel:disabled, QCheckBox:disabled, QToolButton:disabled {
     color: $muted;
 }
 QLabel#pageTitle {
-    font-size: 19px;
+    font-size: 17px;
     font-weight: 600;
 }
 QLabel#startTitle {
-    font-size: 29px;
+    font-size: 24px;
     font-weight: 600;
 }
 QLabel#sectionTitle {
@@ -75,7 +58,7 @@ QToolButton#titleBarControl, QToolButton#titleBarClose {
     padding: 0;
 }
 QToolButton#titleBarControl:hover { background: $hover; }
-QToolButton#titleBarClose:hover { background: #ad263b; color: white; }
+QToolButton#titleBarClose:hover { background: $error; color: $surface; }
 QMenuBar {
     border-bottom: 1px solid $edge;
     padding: 0 7px;
@@ -103,8 +86,8 @@ QPushButton:focus, QToolButton:focus, QCheckBox:focus {
 QPushButton:disabled, QToolButton:disabled { background: $chrome; border-color: $soft_edge; color: $muted; }
 QPushButton#primaryButton, QPushButton#panePlusButton {
     background: $button;
-    border-color: $button;
-    color: #ffffff;
+    border-color: $highlight;
+    color: $text;
     font-weight: 600;
 }
 QPushButton#primaryButton:hover, QPushButton#panePlusButton:hover { background: $button_hover; }
@@ -117,16 +100,22 @@ QToolButton#dockBackButton, QToolButton#dockAllButton, QToolButton#navigatorClos
     background: transparent;
 }
 QToolButton#navigatorClose:hover { background: $hover; }
-QWidget#commandStrip {
+QToolBar#commandStrip {
     background: $panel;
+    border: 0;
     border-bottom: 1px solid $edge;
+    spacing: 3px;
+    padding: 3px 6px;
 }
-QWidget#commandGroup { background: transparent; border-right: 1px solid $soft_edge; }
-QLabel#commandGroupName { color: $muted; font-size: 11px; }
+QToolBar#commandStrip QToolButton#qt_toolbar_ext_button {
+    background-image: url(__OVERFLOW_ICON__);
+    background-position: center;
+    background-repeat: no-repeat;
+}
 QToolButton#workspaceCommand {
     background: transparent;
     border: 1px solid transparent;
-    padding: 2px 6px;
+    padding: 4px 8px;
 }
 QToolButton#workspaceCommand:hover, QToolButton#workspaceCommand:focus { background: $hover; border-color: $focus; }
 QToolButton#workspaceCommand:checked { background: $selected; border-color: $edge; }
@@ -199,30 +188,43 @@ QScrollBar::add-page, QScrollBar::sub-page { background: none; }
 QSplitter::handle:horizontal { background: $edge; width: 5px; }
 QSplitter::handle:horizontal:hover { background: $focus; }
 QTabWidget::pane { border: 0; background: $panel; }
-QTabBar { qproperty-drawBase: 0; background: $chrome; }
+QTabBar { qproperty-drawBase: 0; background: $window; }
 QTabBar::tab {
-    background: $chrome;
+    background: $window;
     color: $muted;
-    border: 1px solid $edge;
-    padding: 5px 10px;
-    margin-right: 2px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    padding: 5px 10px 6px;
+    margin: 3px 2px 0 1px;
 }
+QTabBar::tab:hover { background: $hover; color: $text; }
 QTabBar::tab:selected {
-    background: $surface;
-    color: $text;
-    border-top: 2px solid $focus;
+    background: $hover;
+    color: $accent;
+    border-color: $edge;
+    border-bottom: 2px solid $focus;
+    padding-bottom: 5px;
+    font-weight: 600;
 }
-QTabBar::tab:hover { background: $hover; }
 QTabWidget#workspaceTabs::pane { border-top: 1px solid $edge; }
 QTabWidget#taskTabs::pane { border-bottom: 1px solid $edge; }
-QTabWidget#workspaceTabs > QTabBar::tab, QTabWidget#taskTabs > QTabBar::tab { padding-left: 12px; }
-QTabWidget#taskTabs > QTabBar::tab:selected { border-top: 1px solid $edge; border-bottom: 2px solid $focus; }
+QTabWidget#workspaceTabs > QTabBar::tab:selected { background: $surface; }
+QTabWidget#taskTabs > QTabBar::tab {
+    border-radius: 4px;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    margin: 0 2px 3px 1px;
+}
+QTabWidget#taskTabs > QTabBar::tab:selected { border-top: 2px solid $focus; border-bottom: 1px solid $edge; }
 QTabBar::close-button {
     image: url(__CLOSE_ICON__);
     width: 13px;
     height: 13px;
-    margin-right: 4px;
+    margin-right: 3px;
 }
+QTabBar::close-button:hover { background: $selected; border-radius: 3px; }
 QTabBar QToolButton { padding: 1px; }
 QTabWidget#calculationSections::pane { border-top: 1px solid $edge; }
 QLabel#calculationStatus {
@@ -238,4 +240,24 @@ QLabel#resultPanel { background: $surface; border: 1px solid $edge; padding: 8px
 QToolTip { color: $text; background: $surface; border: 1px solid $edge; padding: 4px; }
 """)
 
-THEME_STYLES = {name: _STYLESHEET.substitute(palette) for name, palette in PALETTES.items()}
+def apply_application_style(app):
+    if app.style().objectName().lower() != "fusion":
+        app.setStyle("Fusion")
+    palette = QPalette()
+    role_colors = {
+        QPalette.Window: "window", QPalette.WindowText: "text", QPalette.Base: "surface",
+        QPalette.AlternateBase: "window", QPalette.Text: "text", QPalette.Button: "panel",
+        QPalette.ButtonText: "text", QPalette.Highlight: "selected", QPalette.HighlightedText: "text",
+        QPalette.PlaceholderText: "secondary", QPalette.Link: "accent",
+        QPalette.ToolTipBase: "surface", QPalette.ToolTipText: "text",
+    }
+    for role, name in role_colors.items():
+        palette.setColor(role, QColor(COLORS[name]))
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        palette.setColor(QPalette.Disabled, role, QColor(COLORS["secondary"]))
+    app.setPalette(palette)
+    assets = Path(__file__).resolve().parent / "assets"
+    style = _STYLESHEET.substitute(COLORS)
+    for token, name in (("__CLOSE_ICON__", "close_tab.svg"), ("__OVERFLOW_ICON__", "toolbar_more.svg")):
+        style = style.replace(token, (assets / name).as_posix())
+    app.setStyleSheet(style)

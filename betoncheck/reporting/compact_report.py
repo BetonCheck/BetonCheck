@@ -11,6 +11,7 @@ from reportlab.platypus.flowables import KeepTogetherSplitAtTop
 from betoncheck.core.models import Element, result_status
 from betoncheck.reporting.element_diagram import VIEW_LABELS, WIDTH as SKETCH_WIDTH, ElementDiagram, element_views, numeric
 from betoncheck.reporting.equations import INK, MUTED, RULE, equation_flowable, equation_font, formula_style, fraction_equation, math_markup
+from betoncheck.localization import report_tr
 from betoncheck.reporting.interaction_plot import interaction_drawing
 from betoncheck.tasks.concrete_checks import display_ratio, display_value, report_font_name
 
@@ -152,7 +153,7 @@ def formatted_table(rows, widths, *, highlight=None):
 
 def status_badge(status: str, style: ParagraphStyle) -> Paragraph:
     color = STATUS_COLORS.get(status, MUTED)
-    return Paragraph(f'<font color="{color.hexval()}"><b>{escape(status)}</b></font>', style)
+    return Paragraph(f'<font color="{color.hexval()}"><b>{escape(report_tr(status))}</b></font>', style)
 
 
 def checks_for(definition, element: dict) -> list[dict]:
@@ -209,13 +210,13 @@ def _utilization_block(row: dict, styles):
         if equation is None:
             equation = Paragraph(f"{math_markup('eta_izk')} = {escape(demand)} / {escape(limit)} = {escape(ratio)}", formula_style())
         relation = "&lt;" if row.get("strict") else "≤"
-        condition = Paragraph(f'Zahteva  <font name="{equation_font()}">{math_markup("eta_izk")} {relation}</font> 100 %', styles["caption"])
+        condition = Paragraph(f'{report_tr("Zahteva")}  <font name="{equation_font()}">{math_markup("eta_izk")} {relation}</font> 100 %', styles["caption"])
     else:
-        equation = Paragraph("Izkoriščenost ni določena, ker je meja enaka nič.", styles["body"])
+        equation = Paragraph(report_tr("Izkoriščenost ni določena, ker je meja enaka nič."), styles["body"])
         condition = Spacer(1, 0)
     box = Table([[
         [
-            Paragraph(f'<b>Merodajna kontrola</b>  ·  {escape(row["label"])}', styles["body"]),
+            Paragraph(f'<b>{escape(report_tr("Merodajna kontrola"))}</b>  ·  {escape(report_tr(row["label"]))}', styles["body"]),
             Spacer(1, 3), equation, Spacer(1, 3),
             condition,
         ]
@@ -295,30 +296,31 @@ def rectangular_inputs_table(definition, element):
     def row_bars(top=False):
         count, diameter, offset = ("nt", "diameter_top", "at") if top else ("n", "diameter", "a")
         if value(count) == "0":
-            return "0 palic"
-        return f"{value(count)} × Ø{value(diameter)} · odmik osi {value(offset)}"
+            return report_tr("0 palic")
+        return report_tr("{count} × Ø{diameter} · odmik osi {offset}",
+                         count=value(count), diameter=value(diameter), offset=value(offset))
 
-    precracking = {"0": "ne", "1": "da"}.get(value("prior"), "–")
+    precracking = report_tr({"0": "ne", "1": "da"}.get(value("prior"), "–"))
     rows = (
         ("Prerez", f"b = {value('b')} · h = {value('h')}"),
-        ("Vzdolžna armatura", f"Spodaj {row_bars()} · zgoraj {row_bars(True)}"),
+        ("Vzdolžna armatura", report_tr("Spodaj {bottom} · zgoraj {top}", bottom=row_bars(), top=row_bars(True))),
         ("Bočni odmik osi", value("side_axis")),
-        ("Vplivi", f"N = {value('N')} (+ tlak) · M = {value('M')} (+ nateg spodaj)"),
+        ("Vplivi", report_tr("N = {normal} (+ tlak) · M = {moment} (+ nateg spodaj)", normal=value("N"), moment=value("M"))),
         ("Beton", f"fck = {value('fck')} · Ecm = {value('ec')} · fct,eff = {value('fct')}"),
         ("Jeklo", f"fyk = {value('fyk')} · Es = {value('es')}"),
-        ("Meje in predpostavke",
-         f"Beton {value('kc')} × fck · jeklo {value('ks')} × fyk · wk,mej = {value('wmax')} · kt = {value('kt')} · "
-         f"predhodne razpoke {precracking}"),
+        ("Meje in predpostavke", report_tr(
+            "Beton {kc} × fck · jeklo {ks} × fyk · wk,mej = {width} · kt = {kt} · predhodne razpoke {cracked}",
+            kc=value("kc"), ks=value("ks"), width=value("wmax"), kt=value("kt"), cracked=precracking)),
     )
-    cells = [[para("Vhodni podatek", styles["headcell"]), para("Vrednost", styles["headcell"])]]
-    cells.extend([para(label, styles["cell"]), para(text, styles["cell"])] for label, text in rows)
+    cells = [[para(report_tr("Vhodni podatek"), styles["headcell"]), para(report_tr("Vrednost"), styles["headcell"])]]
+    cells.extend([para(report_tr(label), styles["cell"]), para(text, styles["cell"])] for label, text in rows)
     return formatted_table(cells, [124, REPORT_WIDTH - 124])
 
 
 def _input_table(values, styles):
     cells = [
-        Paragraph(f'<font name="{equation_font()}">{math_markup(label)}</font>'
-                  f' <font color="{MUTED.hexval()}">=</font> <b>{escape(value)}</b>', styles["cell"])
+        Paragraph(f'<font name="{equation_font()}">{math_markup(report_tr(label))}</font>'
+                  f' <font color="{MUTED.hexval()}">=</font> <b>{escape(report_tr(value))}</b>', styles["cell"])
         for label, value in values
     ]
     rows = [cells[i:i + 3] + [""] * (3 - len(cells[i:i + 3])) for i in range(0, len(cells), 3)]
@@ -333,11 +335,12 @@ def _input_table(values, styles):
 
 
 def _result_table(checks, governing, styles):
-    rows = [[para(text, styles["headcell"]) for text in ("Kontrola", "Zahteva", "Meja / na voljo", "Izkoriščenost", "Status")]]
+    rows = [[para(report_tr(text), styles["headcell"])
+             for text in ("Kontrola", "Zahteva", "Meja / na voljo", "Izkoriščenost", "Status")]]
     for row in checks:
         status = "USTREZA" if row["passes"] else "NE USTREZA"
         rows.append([
-            para(row["label"], styles["cell"]), para(display_value(row["demand"], row["unit"]), styles["cell"]),
+            para(report_tr(row["label"]), styles["cell"]), para(display_value(row["demand"], row["unit"]), styles["cell"]),
             para(display_value(row["limit"], row["unit"]), styles["cell"]),
             para(_ratio(row["ratio"]), styles["cell"]), status_badge(status, styles["cell"]),
         ])
@@ -366,18 +369,18 @@ def _method_steps(task_id, steps, styles):
         for step in steps:
             label, _, bound = step["label"].rpartition(" · ")
             extremes.setdefault(label, {})[bound] = step
-        rows = [[para(value, styles["headcell"]) for value in ("Kombinacija", "Najmanj", "Največ")]]
+        rows = [[para(report_tr(value), styles["headcell"]) for value in ("Kombinacija", "Najmanj", "Največ")]]
         for label, entries in extremes.items():
             cells = [para(display_value(entries[bound]["value"], entries[bound]["unit"]), styles["cell"])
                      if bound in entries else "" for bound in ("najmanj", "največ")]
-            rows.append([para(label, styles["cell"]), *cells])
+            rows.append([para(report_tr(label), styles["cell"]), *cells])
         return [formatted_table(rows, [275, 104, 104])]
 
     blocks = []
     for step in steps:
-        step_name = escape(step["label"])
+        step_name = escape(report_tr(step["label"]))
         value = escape(display_value(step["value"], step["unit"]))
-        formula = step["formula"]
+        formula = report_tr(step["formula"])
         block = Table([[
             [Paragraph(f"<b>{step_name}</b>  ·  {value}", styles["cell"]),
              equation_flowable(formula, REPORT_WIDTH), Spacer(1, 4)]
@@ -422,7 +425,7 @@ def _figure(definition, element_data, include_sketches, styles):
     drawing.height *= scale
     drawing.hAlign = "LEFT"
     block = Table([[
-        [para(label, styles["heading"]), Spacer(1, 3), drawing, Spacer(1, 3), para(caption, styles["caption"])]
+        [para(report_tr(label), styles["heading"]), Spacer(1, 3), drawing, Spacer(1, 3), para(report_tr(caption), styles["caption"])]
     ]], colWidths=[REPORT_WIDTH], hAlign="LEFT")
     block.setStyle(TableStyle([
         ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
@@ -447,9 +450,9 @@ def compact_chapter(definition, title, elements, include_sketches, styles, chapt
     heading = Paragraph(f'<font color="{ACCENT.hexval()}">{chapter_number:02d}</font>  {escape(title)}', styles["chapter"])
     intro = [bookmark, heading, Spacer(1, 3)]
     if not elements:
-        return [KeepTogetherSplitAtTop([*intro, para("Kontrola še nima elementov.", styles["body"]), Spacer(1, 11)])]
-    basis = getattr(definition, "basis", "") or ""
-    sources = getattr(definition, "sources", "") or ""
+        return [KeepTogetherSplitAtTop([*intro, para(report_tr("Kontrola še nima elementov."), styles["body"]), Spacer(1, 11)])]
+    basis = report_tr(getattr(definition, "basis", "") or "")
+    sources = report_tr(getattr(definition, "sources", "") or "")
     if sources.startswith(("EC2 ", "EC0 ", "EN ", "SIST ")):
         clause = sources.split(". ", 1)[0].rstrip(".")
         lead, separator, remainder = clause.partition(", ")
@@ -458,7 +461,7 @@ def compact_chapter(definition, title, elements, include_sketches, styles, chapt
         if clause not in basis:
             basis = "  ·  ".join(filter(None, (basis, clause)))
     if basis:
-        intro.extend([para(basis, styles["caption"]), Spacer(1, 4)])
+        intro.extend([para(report_tr(basis), styles["caption"]), Spacer(1, 4)])
     flow = []
     for index, element in enumerate(elements):
         block = intro if index == 0 else []
@@ -466,7 +469,7 @@ def compact_chapter(definition, title, elements, include_sketches, styles, chapt
         status = element_status(definition, element)
         status_color = STATUS_COLORS.get(status, MUTED).hexval()
         block.extend([
-            Paragraph(f'{name}  ·  <font color="{status_color}">{escape(status)}</font>', styles["element"]),
+            Paragraph(f'{name}  ·  <font color="{status_color}">{escape(report_tr(status))}</font>', styles["element"]),
             Spacer(1, 3),
         ])
         if values := _inputs(definition, element):
@@ -479,17 +482,17 @@ def compact_chapter(definition, title, elements, include_sketches, styles, chapt
                 block.extend([_utilization_block(governing, styles), Spacer(1, 5),
                               _result_table(checks, governing, styles), Spacer(1, 7)])
             elif details := results.get("details"):
-                block.extend([para(str(details), styles["body"]), Spacer(1, 5)])
+                block.extend([para(report_tr(str(details)), styles["body"]), Spacer(1, 5)])
             if checks and (note := _applicability_note(definition, element, results, checks)):
-                block.extend([para(note, styles["caption"]), Spacer(1, 5)])
+                block.extend([para(report_tr(note), styles["caption"]), Spacer(1, 5)])
             steps = select_key_steps(definition.meta.id, results, governing)
             if steps:
                 block.extend([
-                    para("Ključne enačbe in vrednosti", styles["heading"]), Spacer(1, 3),
+                    para(report_tr("Ključne enačbe in vrednosti"), styles["heading"]), Spacer(1, 3),
                     *_method_steps(definition.meta.id, steps, styles),
                 ])
             block.extend(_figure(definition, element, include_sketches, styles))
         else:
-            block.append(para("Izračun tega elementa še ni izveden.", styles["body"]))
+            block.append(para(report_tr("Izračun tega elementa še ni izveden."), styles["body"]))
         flow.append(KeepTogetherSplitAtTop([*block, Spacer(1, 11)]))
     return flow

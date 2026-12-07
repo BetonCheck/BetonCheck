@@ -27,7 +27,7 @@ def _report_configuration(value) -> dict:
     if not isinstance(value, dict):
         return {}
     settings = {}
-    for key, expected in (("level", str), ("sketches", bool)):
+    for key, expected in (("level", str), ("sketches", bool), ("language", str)):
         if isinstance(value.get(key), expected):
             settings[key] = value[key]
     if isinstance(order := value.get("order"), list):

@@ -19,19 +19,22 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
+from betoncheck.gui.ui_language import localize
 from betoncheck.versioning import APP_VERSION, VERSION_CHECK_URL
 from betoncheck.core.update_storage import load_update_state
+from betoncheck.gui.window_layout import size_dialog
+from betoncheck.localization import tr
 
 
 class DiagnosticsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("BetonCheck – Diagnostika")
-        self.resize(760, 460)
+        localize(self, "BetonCheck – Diagnostika", "setWindowTitle")
+        size_dialog(self, 760, 460)
 
         layout = QVBoxLayout(self)
 
-        layout.addWidget(QLabel("Diagnostika (kopiraj in pošlji podpori):"))
+        layout.addWidget(localize(QLabel(""), "Diagnostika (kopiraj in pošlji podpori):"))
 
         self.text = QTextEdit()
         self.text.setReadOnly(True)
@@ -40,15 +43,15 @@ class DiagnosticsDialog(QDialog):
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
 
-        self.test_btn = QPushButton("Test URL now")
+        self.test_btn = localize(QPushButton(""), "Preveri naslov")
         self.test_btn.clicked.connect(self.test_url_now)
         btn_row.addWidget(self.test_btn)
 
-        copy_btn = QPushButton("Copy")
+        copy_btn = localize(QPushButton(""), "Kopiraj")
         copy_btn.clicked.connect(self.copy_to_clipboard)
         btn_row.addWidget(copy_btn)
 
-        close_btn = QPushButton("Close")
+        close_btn = localize(QPushButton(""), "Zapri")
         close_btn.clicked.connect(self.accept)
         btn_row.addWidget(close_btn)
 
@@ -96,7 +99,7 @@ class DiagnosticsDialog(QDialog):
 
     def copy_to_clipboard(self):
         QApplication.clipboard().setText(self.text.toPlainText())
-        QMessageBox.information(self, "BetonCheck", "Kopirano v clipboard.")
+        QMessageBox.information(self, "BetonCheck", tr("Kopirano v clipboard."))
 
     def test_url_now(self):
         self.test_btn.setEnabled(False)

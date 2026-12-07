@@ -179,12 +179,13 @@ class ShearSlabTask:
         from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
         from betoncheck.reporting.element_diagram import numeric, report_element_sketches
+        from betoncheck.localization import report_tr
 
         styles = report_styles()
         body = styles["BodyText"]
         flow = [
             Paragraph(escape(task_title), styles["Heading2"]),
-            Paragraph(escape(self.meta.description), body),
+            Paragraph(escape(report_tr(self.meta.description)), body),
             Spacer(1, 8),
         ]
 
@@ -196,7 +197,7 @@ class ShearSlabTask:
             ("inputs", "VEd_kN"), ("results", "VRd_c_kN"), ("results", "VRd_max_kN"),
             ("results", "Asw_s_req_cm2_per_m"), ("results", "Asw_s_act_cm2_per_m"), ("chosen_reinf", "s_cm"),
         )
-        rows = [[Paragraph(column, body) for column in columns]]
+        rows = [[Paragraph(report_tr(column), body) for column in columns]]
         for element in elements:
             name = escape(element.get("name", "Element"))
             values = [numeric((element.get(group) or {}).get(key)) for group, key in sources]
@@ -204,7 +205,7 @@ class ShearSlabTask:
             rows.append([
                 Paragraph(name, body),
                 *[display_value(value, "") if value is not None else "–" for value in values],
-                Paragraph(escape(status), body),
+                Paragraph(escape(report_tr(status)), body),
             ])
 
         table = Table(rows, colWidths=(75, 43, 47, 56, 58, 58, 33, 70), repeatRows=1, hAlign="LEFT")
@@ -216,7 +217,7 @@ class ShearSlabTask:
             ("ALIGN", (1, 1), (-2, -1), "RIGHT"),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f5f7f9")]),
         ]))
-        flow.extend([table, Spacer(1, 6), Paragraph("p. = potrebna armatura, d. = dejanska armatura", body)])
+        flow.extend([table, Spacer(1, 6), Paragraph(report_tr("p. = potrebna armatura, d. = dejanska armatura"), body)])
         for element in elements:
             if element.get("results"):
                 flow.append(Paragraph(escape(element.get("name", "Element")), styles["Heading3"]))

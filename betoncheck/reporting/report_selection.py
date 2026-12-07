@@ -1,6 +1,7 @@
 """Prepare the published view of a project, without changing its calculations."""
 
 from pathlib import Path
+from betoncheck.localization import language_code
 
 
 REPORT_LEVELS = (
@@ -43,6 +44,7 @@ def prepare_report(project: dict, directory: Path, *, sketches: bool, detailed: 
     return {
         **project, "tasks": included, "company_logo_path": str(directory / logo) if logo else "",
         "report_sketches": sketches if show_sketches is None else bool(show_sketches),
+        "report_language": language_code(config.get("language")),
         "omitted_chapters": omitted_chapters,
         "omitted_elements": omitted_elements,
         "omitted_failures": omitted_failures,

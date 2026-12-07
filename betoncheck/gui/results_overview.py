@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from betoncheck.gui.ui_language import localize, localize_item
+from betoncheck.localization import tr
 from betoncheck.core.models import Project, RESULT_STATUSES, result_status
 from betoncheck.gui.export_file import choose_export_path, save_export
 from betoncheck.tasks.concrete_checks import display_ratio
@@ -36,9 +38,9 @@ class ResultRow:
 class ResultItem(QTreeWidgetItem):
     def __init__(self, row: ResultRow):
         ratio_text = display_ratio(row.ratio) if row.ratio is not None else "–"
-        super().__init__([row.task_title, row.element_name, row.status, ratio_text])
+        super().__init__([tr(row.task_title), row.element_name, tr(row.status), ratio_text])
         self.row = row
-        report = "Vključeno v PDF" if row.included else "Izključeno iz PDF"
+        report = tr("Vključeno v PDF") if row.included else tr("Izključeno iz PDF")
         self.setToolTip(0, f"{row.task_title}\n{report}")
         self.setToolTip(1, row.element_name)
         self.setToolTip(3, ratio_text)
@@ -66,7 +68,7 @@ def _excel_text(value: str) -> str:
 def results_csv(rows: list[ResultRow]) -> bytes:
     stream = StringIO(newline="")
     writer = csv.writer(stream, delimiter=";")
-    writer.writerow(("Kontrola", "Element", "Status", "Največja izkoriščenost [%]", "Vključeno v PDF"))
+    writer.writerow((tr("Kontrola"), "Element", "Status", tr("Največja izkoriščenost [%]"), tr("Vključeno v PDF")))
     for row in rows:
         ratio = row.ratio
         writer.writerow((
@@ -86,44 +88,46 @@ class ResultsOverview(QWidget):
         super().__init__()
         self.project = project
         root = QVBoxLayout(self)
-        heading = QLabel("Rezultati projekta")
+        heading = localize(QLabel(""), "Rezultati projekta")
         heading.setObjectName("pageTitle")
         root.addWidget(heading)
 
         filters = QHBoxLayout()
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Poišči kontrolo ali element")
-        self.search.setAccessibleName("Iskanje po rezultatih")
+        localize(self.search, "Poišči kontrolo ali element", "setPlaceholderText")
+        localize(self.search, "Iskanje po rezultatih", "setAccessibleName")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self.refresh)
         filters.addWidget(self.search, 1)
         self.filter = QComboBox()
-        self.filter.addItems(["Vsi statusi", *RESULT_STATUSES])
-        self.filter.setAccessibleName("Filtriraj rezultate po statusu")
+        localize_item(self.filter, "Vsi statusi")
+        for status in RESULT_STATUSES:
+            localize_item(self.filter, status, status)
+        localize(self.filter, "Filtriraj rezultate po statusu", "setAccessibleName")
         self.filter.currentIndexChanged.connect(self.refresh)
         filters.addWidget(self.filter)
         root.addLayout(filters)
 
         actions = QHBoxLayout()
         self.report_filter = QComboBox()
-        self.report_filter.setAccessibleName("Vključenost v poročilo PDF")
-        self.report_filter.addItem("Vsi elementi", None)
-        self.report_filter.addItem("Vključeni v PDF", True)
-        self.report_filter.addItem("Izključeni iz PDF", False)
+        localize(self.report_filter, "Vključenost v poročilo PDF", "setAccessibleName")
+        localize_item(self.report_filter, "Vsi elementi")
+        localize_item(self.report_filter, "Vključeni v PDF", True)
+        localize_item(self.report_filter, "Izključeni iz PDF", False)
         self.report_filter.currentIndexChanged.connect(self.refresh)
         actions.addWidget(self.report_filter)
         actions.addStretch()
 
-        self.open_button = QPushButton("Odpri")
-        self.open_button.setToolTip("Odpri izbrani element")
+        self.open_button = localize(QPushButton(""), "Odpri")
+        localize(self.open_button, "Odpri izbrani element", "setToolTip")
         self.open_button.clicked.connect(self.open_selected)
         actions.addWidget(self.open_button)
 
-        self.export_csv_button = QPushButton("Izvozi CSV")
-        self.export_csv_button.setToolTip("Izvozi prikazane vrstice za Excel")
+        self.export_csv_button = localize(QPushButton(""), "Izvozi CSV")
+        localize(self.export_csv_button, "Izvozi prikazane vrstice za Excel", "setToolTip")
         self.export_csv_button.clicked.connect(self.export_csv)
         actions.addWidget(self.export_csv_button)
-        export = QPushButton("Izvozi PDF")
+        export = localize(QPushButton(""), "Izvozi PDF")
         export.clicked.connect(self.export_requested)
         actions.addWidget(export)
         root.addLayout(actions)
@@ -132,14 +136,15 @@ class ResultsOverview(QWidget):
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         summary_row.addWidget(self.summary, 1)
-        self.calculate_button = QPushButton("Izračunaj neizvedene")
-        self.calculate_button.setToolTip("Izračunaj neizvedene elemente med prikazanimi vrsticami")
+        self.calculate_button = localize(QPushButton(""), "Izračunaj neizvedene")
+        localize(self.calculate_button, "Izračunaj neizvedene elemente med prikazanimi vrsticami", "setToolTip")
         self.calculate_button.clicked.connect(self.calculate_pending)
         summary_row.addWidget(self.calculate_button)
         root.addLayout(summary_row)
         self.table = QTreeWidget()
-        self.table.setHeaderLabels(("Kontrola", "Element", "Status", "Izk."))
-        self.table.headerItem().setToolTip(3, "Največja izkoriščenost med pogoji kontrole")
+        localize(self.table, lambda: [tr(label) for label in ("Kontrola", "Element", "Status", "Izk.")],
+                 "setHeaderLabels")
+        self.table.headerItem().setToolTip(3, tr("Največja izkoriščenost med pogoji kontrole"))
         header = self.table.header()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.Stretch)
@@ -162,6 +167,9 @@ class ResultsOverview(QWidget):
         super().showEvent(event)
         self.refresh()
 
+    def retranslate_ui(self):
+        self.refresh()
+
     def refresh(self):
         if not hasattr(self, "table"):
             return
@@ -171,23 +179,27 @@ class ResultsOverview(QWidget):
         counts = Counter()
         words = search_text(self.search.text()).split()
         report_filter = self.report_filter.currentData()
+        status_filter = self.filter.currentData()
+        chapters = self.project.report_configuration.get("chapters", {})
         items = []
         current = None
         for task in self.project.tasks:
-            title = search_text(task.title)
+            title = search_text(f"{task.title} {tr(task.title)}")
+            excluded = set(chapters.get(task.id, {}).get("excluded_elements", ()))
             for element in task.elements:
                 status = result_status(element.status, element.results)
                 counts[status] += 1
-                if self.filter.currentIndex() and status != self.filter.currentText():
+                if status_filter is not None and status != status_filter:
                     continue
-                if report_filter is not None and task.include_in_report != report_filter:
+                included = task.include_in_report and element.id not in excluded
+                if report_filter is not None and included != report_filter:
                     continue
                 text = f"{title} {search_text(element.name)}"
                 if not all(word in text for word in words):
                     continue
                 ratios = [row["ratio"] for row in element.results.get("checks", [])]
                 row = ResultRow(task.id, task.title, element.id, element.name, status,
-                                max(ratios) if ratios else None, task.include_in_report)
+                                max(ratios) if ratios else None, included)
                 item = ResultItem(row)
                 items.append(item)
                 if (task.id, element.id) == selection:
@@ -196,9 +208,9 @@ class ResultsOverview(QWidget):
         self.table.setCurrentItem(current)
 
         self.summary.setText(
-            f"Prikazano {len(items)} od {counts.total()} elementov\n"
-            + " · ".join(f"{status}\u00a0{counts[status]}" for status in RESULT_STATUSES)
-            if counts else "Projekt še nima elementov za pregled."
+            tr("Prikazano {shown} od {total} elementov", shown=len(items), total=counts.total()) + "\n"
+            + " · ".join(f"{tr(status)}\u00a0{counts[status]}" for status in RESULT_STATUSES)
+            if counts else tr("Projekt še nima elementov za pregled.")
         )
         self.open_button.setEnabled(current is not None)
         self.export_csv_button.setEnabled(bool(items))
@@ -220,7 +232,7 @@ class ResultsOverview(QWidget):
         if path is None:
             return
         data = results_csv(rows)
-        save_export(self, "Izvoz CSV", path, lambda file: file.write(data) == len(data))
+        save_export(self, tr("Izvoz CSV"), path, lambda file: file.write(data) == len(data))
 
     def open_selected(self):
         item = self.table.currentItem()

@@ -7,11 +7,16 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton,
-    QLineEdit, QScrollArea, QVBoxLayout, QWidget,
+    QLineEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from betoncheck.gui.ui_language import localize, localize_item
+from betoncheck.gui.workspace_icons import workspace_icon
+from betoncheck.localization import tr
 from betoncheck.core.models import Element
+from betoncheck.design import COLORS
 from betoncheck.gui.export_file import choose_export_path, export_label, save_export
+from betoncheck.gui.window_layout import AdaptiveRow, size_dialog
 from betoncheck.reporting.element_diagram import HEIGHT, WIDTH, VIEW_LABELS, ElementDiagram, element_views
 
 
@@ -33,40 +38,56 @@ class ElementVisualization(QWidget):
         self.definition = definition
         self.element: Element | None = None
         self.preview: SketchPreview | None = None
-        self.diagram = ElementDiagram(definition, None)
+        self.compact_viewport = False
+        self.diagram = ElementDiagram(definition, None, tr)
         modes = element_views(definition.meta.id)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
-        toolbar = QHBoxLayout()
+        edit_controls, view_controls = QWidget(), QWidget()
+        toolbar = QHBoxLayout(edit_controls)
+        toolbar.setContentsMargins(0, 0, 0, 0)
+        view_bar = QHBoxLayout(view_controls)
+        view_bar.setContentsMargins(0, 0, 0, 0)
         self.mode = QComboBox()
-        self.mode.setAccessibleName("Pogled elementa")
+        localize(self.mode, "Pogled elementa", "setAccessibleName")
         for mode in modes:
-            self.mode.addItem(VIEW_LABELS[mode], mode)
+            localize_item(self.mode, VIEW_LABELS[mode], mode)
         if len(modes) > 1:
             toolbar.addWidget(self.mode)
         else:
             self.mode.hide()
-            heading = QLabel(VIEW_LABELS[modes[0]])
+            heading = localize(QLabel(), VIEW_LABELS[modes[0]])
             heading.setObjectName("sectionTitle")
             toolbar.addWidget(heading)
         self.canvas = SketchCanvas(self.definition, edit_parameter=edit_parameter)
-        self.parameters = QPushButton("Uredi prerez")
+        self.parameters = localize(QPushButton(""), "Uredi prerez")
         self.parameters.setMenu(QMenu(self.parameters))
+        self.parameters.setIcon(workspace_icon("section"))
         toolbar.addWidget(self.parameters)
+        self.inspector_toggle = localize(QPushButton(""), "Lastnosti")
+        localize(self.inspector_toggle, "Prikaži ali skrij lastnosti in rezultate", "setToolTip")
+        self.inspector_toggle.setCheckable(True)
+        self.inspector_toggle.setChecked(True)
+        self.inspector_toggle.setIcon(workspace_icon("navigator"))
+        self.inspector_toggle.hide()
+        toolbar.addWidget(self.inspector_toggle)
         toolbar.addStretch()
-        fit = QPushButton("Prilagodi")
-        fit.setToolTip("Prilagodi skico prostoru za risanje")
+        fit = localize(QPushButton(""), "Prilagodi")
+        localize(fit, "Prilagodi skico prostoru za risanje", "setToolTip")
         fit.clicked.connect(self.canvas.fit_view)
-        toolbar.addWidget(fit)
-        self.enlarge = QPushButton("Povečaj")
-        self.enlarge.setToolTip("Odpri večji prikaz skice")
+        view_bar.addWidget(fit)
+        self.enlarge = localize(QPushButton(""), "Povečaj")
+        localize(self.enlarge, "Odpri večji prikaz skice", "setToolTip")
         self.enlarge.clicked.connect(self.open_preview)
-        toolbar.addWidget(self.enlarge)
+        view_bar.addWidget(self.enlarge)
         self.export = self.export_button(self)
-        toolbar.addWidget(self.export)
-        layout.addLayout(toolbar)
+        view_bar.addWidget(self.export)
+        view_bar.addStretch()
+        row = AdaptiveRow(edit_controls, view_controls)
+        row.box.setStretch(0, 1)
+        layout.addWidget(row)
 
         layout.addWidget(self.canvas, 1)
         self.caption = _caption_label()
@@ -74,18 +95,25 @@ class ElementVisualization(QWidget):
         self.mode.currentIndexChanged.connect(self.update_view)
 
     def export_button(self, parent: QWidget) -> QPushButton:
-        export = QPushButton("Izvoz skice", parent)
+        export = localize(QPushButton("", parent), "Izvoz skice")
         menu = QMenu(export)
-        menu.addAction("Kopiraj kot sliko", self.copy_image)
-        menu.addAction("Shrani PNG …", lambda: self.save_image(parent, "PNG"))
-        menu.addAction("Shrani SVG …", lambda: self.save_image(parent, "SVG"))
+        localize(menu.addAction("", self.copy_image), "Kopiraj kot sliko")
+        localize(menu.addAction("", lambda: self.save_image(parent, "PNG")), "Shrani PNG …")
+        localize(menu.addAction("", lambda: self.save_image(parent, "SVG")), "Shrani SVG …")
         export.setMenu(menu)
         return export
 
     def set_element(self, element: Element | None):
         self.element = element
-        self.diagram = ElementDiagram(self.definition, element)
+        self.diagram = ElementDiagram(self.definition, element, tr)
         self.update_view()
+
+    def retranslate_ui(self):
+        self.update_view()
+        if self.canvas.field_key is not None:
+            label = self.canvas.field_label(self.canvas.field_key)
+            self.canvas.inline.setAccessibleName(label)
+            self.canvas.inline.setPlaceholderText(label)
 
     def update_view(self):
         mode = self.mode.currentData()
@@ -95,20 +123,40 @@ class ElementVisualization(QWidget):
         groups = self.canvas.parameter_groups()
         self.parameters.setVisible(bool(groups))
         for title, keys in groups:
-            target = menu.addMenu(title) if len(keys) > 1 else menu
+            target = menu.addMenu(tr(title)) if len(keys) > 1 else menu
             for key in keys:
                 target.addAction(self.canvas.field_label(key), lambda key=key: self.canvas.begin_edit(key))
         lines = list(self.diagram.caption(mode))
         if groups:
             if self.definition.meta.id == "sls_rect":
-                lines.append("Kliknite koto ali sloj palic za urejanje.")
-            lines.append("Shift med vlečenjem ročice uporabi korak 5 mm. Kolesce poveča pogled, srednji gumb ga premakne.")
-        self.caption.setText("\n".join(filter(None, lines)))
-        self.canvas.setAccessibleDescription(self.caption.text())
+                lines.append(tr("Kliknite koto ali sloj palic za urejanje."))
+            lines.append(tr("Shift med vlečenjem ročice uporabi korak 5 mm. Kolesce poveča pogled, srednji gumb ga premakne."))
+        self.full_caption = "\n".join(filter(None, lines))
+        self.canvas.setAccessibleDescription(self.full_caption)
+        self.caption.setToolTip(self.full_caption)
+        self._refresh_caption()
         self.enlarge.setEnabled(self.element is not None)
         self.export.setEnabled(self.element is not None)
         if self.preview is not None and self.preview.isVisible():
-            self.preview.update_diagram(self.diagram, mode, self.caption.text())
+            self.preview.update_diagram(self.diagram, mode, self.full_caption)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "full_caption"):
+            self._refresh_caption()
+
+    def _refresh_caption(self):
+        note, loads = self.diagram.caption(self.mode.currentData())
+        compact = self.height() < 260
+        self.caption.setWordWrap(not compact)
+        self.caption.setVisible(not self.compact_viewport and self.height() >= 170)
+        self.caption.setText((loads or note) if compact else self.full_caption)
+
+    def set_compact_viewport(self, compact: bool):
+        if compact != self.compact_viewport:
+            self.compact_viewport = compact
+            self.canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored if compact else QSizePolicy.Preferred)
+            self._refresh_caption()
 
     def show_mode(self, mode: str):
         index = self.mode.findData(mode)
@@ -120,7 +168,7 @@ class ElementVisualization(QWidget):
             return
         if self.preview is None:
             self.preview = SketchPreview(self)
-        self.preview.update_diagram(self.diagram, self.mode.currentData(), self.caption.text())
+        self.preview.update_diagram(self.diagram, self.mode.currentData(), self.full_caption)
         self.preview.show()
         self.preview.raise_()
         self.preview.activateWindow()
@@ -128,7 +176,7 @@ class ElementVisualization(QWidget):
     def _export_svg(self, parent: QWidget) -> bytes | None:
         data = self.diagram.svg(self.mode.currentData())
         if data is None:
-            QMessageBox.information(parent, "Izvoz skice", "Za izvoz skice preverite geometrijske vnose.")
+            QMessageBox.information(parent, tr("Izvoz skice"), tr("Za izvoz skice preverite geometrijske vnose."))
         return data
 
     def copy_image(self):
@@ -141,7 +189,7 @@ class ElementVisualization(QWidget):
         if data is None or self.element is None:
             return
         name = export_label(self.element.name)
-        safe_name = f"Skica-{name}" if name else "Skica"
+        safe_name = f"Skica-{name}" if name else tr("Skica")
         suffix = "." + extension.lower()
         path = choose_export_path(parent, f"Shrani skico {extension}", safe_name + suffix,
                                   suffix, f"{extension} (*{suffix})")
@@ -153,26 +201,25 @@ class ElementVisualization(QWidget):
                 return file.write(data) == len(data)
             return _bitmap(data).save(file, "PNG")
 
-        save_export(parent, "Izvoz skice", path, write)
+        save_export(parent, tr("Izvoz skice"), path, write)
 
 
 class SketchPreview(QDialog):
     def __init__(self, owner: ElementVisualization):
         super().__init__(owner)
-        self.resize(930, 650)
-        self.setMinimumSize(420, 350)
+        size_dialog(self, 930, 650)
         layout = QVBoxLayout(self)
         toolbar = QHBoxLayout()
         self.zoom = QComboBox()
-        self.zoom.setAccessibleName("Povečava skice")
+        localize(self.zoom, "Povečava skice", "setAccessibleName")
         for label, scale in (("Prilagodi oknu", 0), ("100 %", 1), ("150 %", 1.5), ("200 %", 2), ("300 %", 3)):
-            self.zoom.addItem(label, scale)
+            localize_item(self.zoom, label, scale)
         self.zoom.currentIndexChanged.connect(self.update_zoom)
         toolbar.addWidget(self.zoom)
         toolbar.addStretch()
         self.export = owner.export_button(self)
         toolbar.addWidget(self.export)
-        close = QPushButton("Zapri", self)
+        close = localize(QPushButton("", self), "Zapri")
         close.clicked.connect(self.close)
         toolbar.addWidget(close)
         layout.addLayout(toolbar)
@@ -185,8 +232,8 @@ class SketchPreview(QDialog):
         layout.addWidget(self.caption)
 
     def update_diagram(self, diagram: ElementDiagram, mode: str, caption: str):
-        name = diagram.element.name if diagram.element else "Skica"
-        self.setWindowTitle(f"{name} · {VIEW_LABELS[mode]}")
+        name = diagram.element.name if diagram.element else tr("Skica")
+        self.setWindowTitle(f"{name} · {tr(VIEW_LABELS[mode])}")
         self.caption.setText(caption)
         self.canvas.setAccessibleDescription(caption)
         self.canvas.set_diagram(diagram, mode)
@@ -220,8 +267,8 @@ class SketchCanvas(QWidget):
         self.inline.returnPressed.connect(self.commit_edit)
         self.field_key = None
         self.setMouseTracking(True)
-        self.setMinimumHeight(116)
-        self.setAccessibleName("Skica obravnavanega elementa")
+        self.setMinimumHeight(75)
+        localize(self, "Skica obravnavanega elementa", "setAccessibleName")
 
     def set_diagram(self, diagram: ElementDiagram, mode: str):
         context_changed = self.diagram is None or self.diagram.element is not diagram.element or self.mode != mode
@@ -238,14 +285,14 @@ class SketchCanvas(QWidget):
         if self.edit_parameter is None or self.mode != "section" or not self.diagram.element:
             return ()
         keys = tuple(key for key in ("b", "h", "D") if key in self.fields)
-        groups = (("Geometrija", keys),) if keys else ()
+        groups = ((tr("Geometrija"), keys),) if keys else ()
         if self.definition.meta.id == "sls_rect":
-            groups += (*BAR_GROUPS, ("Vplivi na prerez", ("N", "M")))
+            groups += (*BAR_GROUPS, (tr("Vplivi na prerez"), ("N", "M")))
         return groups
 
     def field_label(self, key):
         field = self.fields[key]
-        return f"{field.label} [{field.unit}]" if field.unit else field.label
+        return f"{tr(field.label)} [{field.unit}]" if field.unit else tr(field.label)
 
     def fit_view(self):
         self.scale = 1.0
@@ -280,7 +327,7 @@ class SketchCanvas(QWidget):
     def _parameter_menu(self, point, groups):
         menu = QMenu(self)
         for title, keys in groups:
-            target = menu.addMenu(title) if len(groups) > 1 and len(keys) > 1 else menu
+            target = menu.addMenu(tr(title)) if len(groups) > 1 and len(keys) > 1 else menu
             for key in keys:
                 target.addAction(self.field_label(key), lambda key=key: self.begin_edit(key, point=point))
         menu.exec(self.mapToGlobal(point.toPoint()))
@@ -318,7 +365,7 @@ class SketchCanvas(QWidget):
         self.inline.setAccessibleName(self.field_label(key))
         self.inline.setPlaceholderText(self.field_label(key))
         self.inline.setToolTip(self.field_label(key))
-        self.inline.setStyleSheet("")
+        self._mark_inline_invalid(False)
         self.inline.setText(str(self.diagram.element.inputs.get(key, "") if raw is None else raw))
         self.inline.show()
         self.inline.setFocus()
@@ -330,10 +377,10 @@ class SketchCanvas(QWidget):
         try:
             self.edit_parameter(self.field_key, self.inline.text())
         except ValueError as exc:
-            self.inline.setStyleSheet("QLineEdit { border: 2px solid #ef8175; }")
-            self.inline.setToolTip(str(exc))
+            self._mark_inline_invalid(True)
+            self.inline.setToolTip(tr(str(exc)))
             from PySide6.QtWidgets import QToolTip
-            QToolTip.showText(self.inline.mapToGlobal(self.inline.rect().bottomLeft()), str(exc), self.inline)
+            QToolTip.showText(self.inline.mapToGlobal(self.inline.rect().bottomLeft()), tr(str(exc)), self.inline)
             return False
         self.close_edit()
         return True
@@ -341,6 +388,11 @@ class SketchCanvas(QWidget):
     def close_edit(self):
         self.field_key = None
         self.inline.hide()
+
+    def _mark_inline_invalid(self, invalid: bool):
+        self.inline.setProperty("invalidInput", invalid)
+        self.inline.style().unpolish(self.inline)
+        self.inline.style().polish(self.inline)
 
     def eventFilter(self, watched, event):
         if watched is self.inline and event.type() == QEvent.KeyPress:
@@ -397,12 +449,7 @@ class SketchCanvas(QWidget):
             self.pan_at = point
             self.update()
         elif self.drag is not None:
-            key, start, handle, old, mm_per_pixel, _ = self.drag
-            delta = start.y() - point.y() if key == "h" else point.x() - start.x()
-            step = 5 if event.modifiers() & Qt.ShiftModifier else 1
-            field = self.fields[key]
-            value = max(field.minimum, min(field.maximum, round((old + delta * mm_per_pixel) / step) * step))
-            self.drag = (key, start, handle, old, mm_per_pixel, value)
+            self.drag = (*self.drag[:5], self._drag_value(point, event.modifiers()))
             self.update()
         else:
             over_handle = any((handle - point).manhattanLength() <= 13 for handle in self._handles().values())
@@ -423,13 +470,21 @@ class SketchCanvas(QWidget):
             self.pan_at = None
             self.unsetCursor()
         elif event.button() == Qt.LeftButton and self.drag is not None:
-            key, _, _, old, _, value = self.drag
+            key, _, _, old, _, _ = self.drag
+            value = self._drag_value(event.position(), event.modifiers())
             self.drag = None
             self.update()
             if value != old:
                 self.edit_parameter(key, str(value))
         else:
             super().mouseReleaseEvent(event)
+
+    def _drag_value(self, point, modifiers):
+        key, start, _, old, mm_per_pixel, _ = self.drag
+        delta = start.y() - point.y() if key == "h" else point.x() - start.x()
+        step = 5 if modifiers & Qt.ShiftModifier else 1
+        field = self.fields[key]
+        return max(field.minimum, min(field.maximum, round((old + delta * mm_per_pixel) / step) * step))
 
     def sizeHint(self):
         return QSize(WIDTH, HEIGHT)
@@ -438,17 +493,17 @@ class SketchCanvas(QWidget):
         if self.diagram is None:
             return
         if self.needs_render:
-            self.preview_diagram = ElementDiagram(self.definition, self.diagram.element, dark=True)
+            self.preview_diagram = ElementDiagram(self.definition, self.diagram.element, tr)
             data = self.preview_diagram.svg(self.mode, preview=True)
             self.schematic.load(QByteArray(data or b""))
             self.needs_render = False
         if self.schematic.isValid():
             with QPainter(self) as painter:
-                painter.fillRect(self.rect(), QColor("#101c2c"))
+                painter.fillRect(self.rect(), QColor(COLORS["sketch_background"]))
                 painter.setRenderHint(QPainter.Antialiasing)
                 self.schematic.render(painter, self._box())
-                painter.setPen(QPen(QColor("#81c1ff"), 1.5))
-                painter.setBrush(QColor("#172739"))
+                painter.setPen(QPen(QColor(COLORS["focus"]), 1.5))
+                painter.setBrush(QColor(COLORS["surface"]))
                 for point in self._handles().values():
                     painter.drawRect(QRectF(point.x() - 4, point.y() - 4, 8, 8))
                 if label := self.preview_diagram.dimension_labels.get(self.hovered):

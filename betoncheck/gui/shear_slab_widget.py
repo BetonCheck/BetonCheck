@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from betoncheck.gui.ui_language import localize, localize_row, localize_tab
+from betoncheck.localization import tr
 from betoncheck.core.calculation import calculate_element
 from betoncheck.core.models import Element, TaskInstance, result_status
 from betoncheck.gui.concrete_check_widget import show_calculation_trace
@@ -48,12 +50,12 @@ class ShearSlabWidget(QWidget):
         command_layout.setContentsMargins(10, 7, 10, 7)
         command_layout.setSpacing(5)
         header = QHBoxLayout()
-        self.title_label = QLabel(task.title)
+        self.title_label = localize(QLabel(), lambda: tr(self.task.title))
         self.title_label.setObjectName("pageTitle")
         self.title_label.setTextFormat(Qt.PlainText)
         self.title_label.setWordWrap(True)
         header.addWidget(self.title_label, 1)
-        self.run_btn = QPushButton("Izračunaj")
+        self.run_btn = localize(QPushButton(""), "Izračunaj")
         self.run_btn.setObjectName("primaryButton")
         header.addWidget(self.run_btn, 0, Qt.AlignVCenter)
         command_layout.addLayout(header)
@@ -62,18 +64,18 @@ class ShearSlabWidget(QWidget):
         label = QLabel("Element")
         controls.addWidget(label)
         self.elements = QComboBox()
-        self.elements.setAccessibleName("Izbrani element")
+        localize(self.elements, "Izbrani element", "setAccessibleName")
         self.elements.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.elements.setMinimumContentsLength(12)
         label.setBuddy(self.elements)
         controls.addWidget(self.elements, 1)
-        self.add_btn = QPushButton("Nov")
+        self.add_btn = localize(QPushButton(""), "Nov")
         self.add_btn.setIcon(workspace_icon("add"))
-        self.add_btn.setToolTip("Nov element")
+        localize(self.add_btn, "Nov element", "setToolTip")
         controls.addWidget(self.add_btn)
-        options = QPushButton("Možnosti")
+        options = localize(QPushButton(""), "Možnosti")
         menu = QMenu(options)
-        self.del_btn = menu.addAction("Odstrani element …")
+        self.del_btn = localize(menu.addAction(""), "Odstrani element …")
         options.setMenu(menu)
         controls.addWidget(options)
         self.status = QLabel()
@@ -84,7 +86,7 @@ class ShearSlabWidget(QWidget):
         command_layout.addLayout(controls)
         root.addWidget(command_bar)
 
-        self.report_checkbox = QCheckBox("Vključi v poročilo PDF")
+        self.report_checkbox = localize(QCheckBox(""), "Vključi v poročilo PDF")
         self.report_checkbox.setChecked(task.include_in_report)
         editor = QWidget()
         form = QFormLayout(editor)
@@ -93,7 +95,7 @@ class ShearSlabWidget(QWidget):
         form.setVerticalSpacing(5)
         form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-        geometry = QLabel("Geometrija, vplivi in materiali")
+        geometry = localize(QLabel(""), "Geometrija, vplivi in materiali")
         geometry.setObjectName("fieldGroupHeading")
         form.addRow(geometry)
         self.in_b = QDoubleSpinBox()
@@ -131,13 +133,13 @@ class ShearSlabWidget(QWidget):
 
         form.addRow("b", self.in_b)
         form.addRow("h", self.in_h)
-        form.addRow("a_s spodaj", self.in_as)
+        localize_row(form, "a_s spodaj", self.in_as)
         form.addRow("Asl", self.in_Asl)
         form.addRow("VEd,max", self.in_VEd)
-        form.addRow("NEd, tlak", self.in_NEd)
+        localize_row(form, "NEd, tlak", self.in_NEd)
         form.addRow("fck", self.in_fck)
         form.addRow("fyk", self.in_fyk)
-        reinforcement_title = QLabel("Strižna armatura")
+        reinforcement_title = localize(QLabel(""), "Strižna armatura")
         reinforcement_title.setObjectName("fieldGroupHeading")
         form.addRow(reinforcement_title)
         self.re_phi = QDoubleSpinBox()
@@ -150,9 +152,9 @@ class ShearSlabWidget(QWidget):
         self.re_s.setRange(2, 100)
         self.re_s.setDecimals(1)
         self.re_s.setSuffix(" cm")
-        form.addRow("Premer stremena", self.re_phi)
-        form.addRow("Število krakov", self.re_legs)
-        form.addRow("Razmik s", self.re_s)
+        localize_row(form, "Premer stremena", self.re_phi)
+        localize_row(form, "Število krakov", self.re_legs)
+        localize_row(form, "Razmik s", self.re_s)
         form.addRow(self.report_checkbox)
 
         self.input_page = QScrollArea()
@@ -161,11 +163,11 @@ class ShearSlabWidget(QWidget):
         self.result_page = QWidget()
         result_layout = QVBoxLayout(self.result_page)
         result_layout.setContentsMargins(12, 9, 12, 9)
-        self.trace_btn = QPushButton("Postopek")
+        self.trace_btn = localize(QPushButton(""), "Postopek")
         self.trace_btn.setEnabled(False)
         self.trace_btn.clicked.connect(self.show_trace)
         result_layout.addWidget(self.trace_btn, 0, Qt.AlignLeft)
-        self.res_lbl = QLabel("Rezultat še ni izračunan.")
+        self.res_lbl = localize(QLabel(""), "Rezultat še ni izračunan.")
         self.res_lbl.setObjectName("resultPanel")
         self.res_lbl.setTextFormat(Qt.PlainText)
         self.res_lbl.setWordWrap(True)
@@ -175,8 +177,8 @@ class ShearSlabWidget(QWidget):
 
         self.sections = QTabWidget()
         self.sections.setObjectName("calculationSections")
-        self.sections.addTab(self.input_page, "Vhodni podatki")
-        self.sections.addTab(self.result_page, "Rezultat")
+        localize_tab(self.sections, self.input_page, "Vhodni podatki", workspace_icon("detail"))
+        localize_tab(self.sections, self.result_page, "Rezultat", workspace_icon("chart"))
         self.visualization = ElementVisualization(self.task_def)
         self.drawing_workspace = DrawingWorkspace(self.sections, self.visualization, self)
         root.addWidget(self.drawing_workspace, 1)
@@ -205,7 +207,7 @@ class ShearSlabWidget(QWidget):
         with QSignalBlocker(self.elements):
             self.elements.clear()
             for element in self.task.elements:
-                self.elements.addItem(f"{element.name} · {result_status(element.status, element.results)}")
+                self.elements.addItem(self.element_label(element))
             self.elements.setCurrentIndex(min(max(previous, 0), self.elements.count() - 1))
 
     def current_element(self) -> Optional[Element]:
@@ -231,7 +233,7 @@ class ShearSlabWidget(QWidget):
         if element is None:
             return
         response = QMessageBox.question(
-            self, "Odstrani element", f'Odstranim element »{element.name}« iz te kontrole?',
+            self, tr("Odstrani element"), f'Odstranim element »{element.name}« iz te kontrole?',
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
         )
         if response != QMessageBox.Yes:
@@ -248,8 +250,8 @@ class ShearSlabWidget(QWidget):
         self.input_page.setEnabled(e is not None)
         if e is None:
             self.trace_btn.setEnabled(False)
-            self.res_lbl.setText("Rezultat še ni izračunan.")
-            self.set_status("Izberite element.", "pending")
+            self.res_lbl.setText(tr("Rezultat še ni izračunan."))
+            self.set_status(tr("Izberite element."), "pending")
             self.visualization.set_element(None)
             return
         blockers = [QSignalBlocker(field) for field in self._input_controls]
@@ -280,25 +282,25 @@ class ShearSlabWidget(QWidget):
         res = e.results or {}
         self.trace_btn.setEnabled(bool(res))
         if not res:
-            self.res_lbl.setText("Rezultat še ni izračunan.")
-            self.set_status("Pripravljeno za izračun", "pending")
+            self.res_lbl.setText(tr("Rezultat še ni izračunan."))
+            self.set_status(tr("Pripravljeno za izračun"), "pending")
             return
         status = result_status(e.status, res)
-        self.set_status(status, "pass" if status == "USTREZA" else "fail")
+        self.set_status(tr(status), "pass" if status == "USTREZA" else "fail")
         labels = (
             ("VRd,c", "VRd_c_kN", "kN"),
             ("VRd,max", "VRd_max_kN", "kN"),
-            ("Potrebni Asw/s", "Asw_s_req_cm2_per_m", "cm²/m"),
-            ("Dejanski Asw/s", "Asw_s_act_cm2_per_m", "cm²/m"),
-            ("Največji vzdolžni razmik", "sl_max_cm", "cm"),
+            (tr("Potrebni Asw/s"), "Asw_s_req_cm2_per_m", "cm²/m"),
+            (tr("Dejanski Asw/s"), "Asw_s_act_cm2_per_m", "cm²/m"),
+            (tr("Največji vzdolžni razmik"), "sl_max_cm", "cm"),
         )
-        lines = [status, str(res.get("req_type") or "")]
+        lines = [tr(status), tr(str(res.get("req_type") or ""))]
         lines.extend(
-            f"{label} = {display_value(value, unit)}"
+            f"{tr(label)} = {display_value(value, unit)}"
             for label, key, unit in labels if (value := numeric(res.get(key))) is not None
         )
         if (ratio := numeric(res.get("utilization"))) is not None:
-            lines.append(f"Izkoriščenost izbrane strižne armature: {display_ratio(ratio)}")
+            lines.append(tr("Izkoriščenost izbrane strižne armature: {ratio}", ratio=display_ratio(ratio)))
         txt = "\n".join(filter(None, lines))
         self.res_lbl.setText(txt)
 
@@ -318,7 +320,7 @@ class ShearSlabWidget(QWidget):
         if element is not None:
             data = {**element.inputs, **element.chosen_reinf}
             show_calculation_trace(
-                self, element.name, "MSN · Strig plošče", "Obstoječi model v BetonChecku.",
+                self, element.name, tr("MSN · Strig plošče"), tr("Obstoječi model v BetonChecku."),
                 list(data.items()), element.results,
             )
 
@@ -348,7 +350,7 @@ class ShearSlabWidget(QWidget):
         self.store_inputs(e)
         e.results = {}
         e.status = "NEIZVEDENO"
-        self.elements.setItemText(self.elements.currentIndex(), f"{e.name} · {e.status}")
+        self.elements.setItemText(self.elements.currentIndex(), f"{e.name} · {tr(e.status)}")
         self.update_results_label(e)
         self.changed.emit()
 
@@ -357,16 +359,28 @@ class ShearSlabWidget(QWidget):
         if (element := self.current_element()) is not None:
             self.update_results_label(element)
 
+    @staticmethod
+    def element_label(element):
+        return f"{element.name} · {tr(result_status(element.status, element.results))}"
+
+    def retranslate_ui(self):
+        for index, element in enumerate(self.task.elements):
+            self.elements.setItemText(index, self.element_label(element))
+        if (element := self.current_element()) is not None:
+            self.update_results_label(element)
+        else:
+            self.set_status(tr("Izberite element."), "pending")
+
     def run_calc(self):
         e = self.current_element()
         if not e:
-            QMessageBox.warning(self, "BetonCheck", "Najprej izberi element.")
+            QMessageBox.warning(self, "BetonCheck", tr("Najprej izberi element."))
             return
         self.invalidate_result(None)
         try:
             calculate_element(self.task_def, e)
         except Exception as ex:
-            QMessageBox.critical(self, "Napaka", str(ex))
+            QMessageBox.critical(self, tr("Napaka"), tr(str(ex)))
             return
 
         self.refresh_elements()

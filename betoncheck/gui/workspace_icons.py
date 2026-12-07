@@ -1,6 +1,7 @@
 """Original line icons for the BetonCheck workspace."""
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from betoncheck.design import COLORS
 
 
 STROKES = {
@@ -24,12 +25,47 @@ STROKES = {
              ((3, 9), (3, 13), (10, 18), (21, 13), (21, 9)), ((10, 14), (10, 18))),
     "detail": (((4, 4), (20, 4), (20, 20), (4, 20), (4, 4)),
                ((7, 16), (7, 8), (17, 8)), ((11, 16), (11, 12), (17, 12)), ((15, 16), (18, 16))),
+    "home": (((3, 11), (12, 4), (21, 11)), ((5, 10), (5, 20), (19, 20), (19, 10)),
+             ((10, 20), (10, 14), (14, 14), (14, 20))),
+    "section": (((4, 4), (17, 4), (17, 17), (4, 17), (4, 4)), ((4, 12), (17, 12)),
+                ((20, 4), (20, 17)), ((18.5, 4), (21.5, 4)), ((18.5, 17), (21.5, 17)),
+                ((4, 20), (17, 20)), ((4, 18.5), (4, 21.5)), ((17, 18.5), (17, 21.5))),
+    "round": (((16, 5), (19, 8), (20, 12), (19, 16), (16, 19), (12, 20), (8, 19), (5, 16),
+               (4, 12), (5, 8), (8, 5), (12, 4), (16, 5)), ((4, 12), (20, 12)),
+              ((9, 8), (9.5, 8)), ((14.5, 8), (15, 8)), ((9, 16), (9.5, 16)), ((14.5, 16), (15, 16))),
+    "rebar": (((5, 4), (19, 4), (19, 20), (5, 20), (5, 4)), ((8, 7), (16, 7), (16, 17), (8, 17), (8, 7)),
+              ((8, 7), (8.5, 7)), ((16, 7), (16.5, 7)), ((8, 17), (8.5, 17)), ((16, 17), (16.5, 17))),
+    "punch": (((3, 3), (21, 3), (21, 21), (3, 21), (3, 3)), ((9, 9), (15, 9), (15, 15), (9, 15), (9, 9)),
+              ((6, 8), (8, 6), (16, 6), (18, 8), (18, 16), (16, 18), (8, 18), (6, 16), (6, 8))),
+    "shear": (((3, 6), (21, 6), (21, 18), (3, 18), (3, 6)), ((6, 16), (11, 8)),
+              ((11, 16), (16, 8)), ((16, 16), (20, 9))),
+    "deflection": (((3, 8), (21, 8)), ((3, 8), (6, 13), (9, 16), (12, 17), (15, 16), (18, 13), (21, 8)),
+                   ((3, 8), (1.5, 12), (4.5, 12), (3, 8)), ((21, 8), (19.5, 12), (22.5, 12), (21, 8))),
+    "interaction": (((3, 4), (3, 20), (21, 20)), ((3, 6), (9, 6), (16, 9), (19, 13), (17, 17), (7, 17), (3, 15)),
+                    ((11, 12), (12, 12))),
+    "loads": (((3, 16), (21, 16)), ((6, 5), (6, 13)), ((3.5, 10.5), (6, 13), (8.5, 10.5)),
+              ((12, 5), (12, 13)), ((9.5, 10.5), (12, 13), (14.5, 10.5)), ((18, 5), (18, 13)),
+              ((15.5, 10.5), (18, 13), (20.5, 10.5))),
 }
+
+TASK_ICONS = {
+    "shear_slab": "shear", "rc_beam": "beam", "rc_slab_flexure": "slab", "rc_punching": "punch",
+    "uls_shear_detail": "shear", "uls_reinforcement": "rebar", "sls_rect": "section", "sls_round": "round",
+    "sls_slenderness": "deflection", "sls_deflection": "deflection", "sls_stress_limits": "chart",
+    "ec2_cover": "section", "ec2_anchorage": "rebar", "ec2_wall_detail": "rebar",
+    "ec2_local_bearing": "loads", "ec2_rect_uls": "interaction", "ec2_column_second_order": "column",
+    "ec0_combinations": "loads", "ec2_strip_shear": "shear", "ec2_strip_steel_min": "rebar",
+    "sls_round_nonlinear": "round", "ec2_punching_links": "punch",
+}
+
+
+def task_icon(task_id: str) -> QIcon:
+    return workspace_icon(TASK_ICONS.get(task_id, "section"))
 
 
 def workspace_icon(name: str) -> QIcon:
     icon = QIcon()
-    for mode, color in ((QIcon.Normal, "#487cc5"), (QIcon.Disabled, "#8493a5")):
+    for mode, color in ((QIcon.Normal, COLORS["icon"]), (QIcon.Disabled, COLORS["icon_disabled"])):
         pixmap = QPixmap(48, 48)
         pixmap.setDevicePixelRatio(2)
         pixmap.fill(Qt.transparent)
@@ -52,7 +88,7 @@ def brand_icon() -> QIcon:
     with QPainter(pixmap) as painter:
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor("#326bc4"))
+        painter.setBrush(QColor(COLORS["icon"]))
         painter.drawRoundedRect(QRectF(1, 1, 22, 22), 3, 3)
         painter.setPen(QPen(QColor("#ffffff"), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         painter.setBrush(Qt.NoBrush)

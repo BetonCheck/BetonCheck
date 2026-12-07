@@ -38,7 +38,7 @@ SYMBOLS = {
     "lb": ("l", "b"), "lbd": ("l", "bd"), "sr": ("s", "r"), "wk": ("w", "k"),
     "Ic": ("I", "c"), "Is": ("I", "s"), "Kc": ("K", "c"), "CRd": ("C", "Rd"),
 }
-OPERATORS = {"sqrt": "√", "integral": "∫", "suma": "∑"}
+OPERATORS = {"sqrt": "√", "integral": "∫", "suma": "∑", "sum": "∑"}
 _WORD = r"[A-Za-zČŠŽčšž][A-Za-zČŠŽčšž0-9_]*"
 _TOKEN = re.compile(rf"{_WORD}(?:,{_WORD})*|\^\([^()]+\)|\^(?:[+-]?\d+(?:[,.]\d+)?|{_WORD})")
 _INDEXES = set("c cs d dur e eff ef i inst j k l lim max mej min neto nom p rač req rqd s t y z razd dej".split())

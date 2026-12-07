@@ -7,6 +7,7 @@ from typing import Callable
 from xml.sax.saxutils import escape
 
 from betoncheck.core.numeric_input import parse_number
+from betoncheck.localization import report_tr
 
 from .base import TaskMeta
 
@@ -126,20 +127,20 @@ class ConcreteCheck:
         has_diagram = any(element.get("results", {}).get("interaction") for element in elements)
         descriptions = (self.basis, CHECK_SCOPE) if has_diagram else (self.basis, self.meta.description, CHECK_SCOPE)
         for description in descriptions:
-            flow.append(Paragraph(escape(description.translate(PDF_SYMBOLS)), styles["BodyText"]))
+            flow.append(Paragraph(escape(report_tr(description).translate(PDF_SYMBOLS)), styles["BodyText"]))
         for index, element in enumerate(elements):
             results = element.get("results", {})
             interaction = results.get("interaction")
             if index and interaction:
                 flow.append(PageBreak())
                 flow.append(Paragraph(escape(task_title), styles["Heading2"]))
-            status = self.summarize_status(results)
+            status = report_tr(self.summarize_status(results))
             name = escape(element.get("name", "Element"))
             flow.append(Paragraph(f"{name} · {status}", styles["Heading3"]))
             inputs = element.get("inputs", {})
             input_pairs = []
             for field in self.fields:
-                input_pairs.append(f"{field.label} = {field.display_input(inputs.get(field.key, ''))}")
+                input_pairs.append(f"{report_tr(field.label)} = {report_tr(field.display_input(inputs.get(field.key, '')))}")
             input_text = Paragraph(escape("  |  ".join(input_pairs).translate(PDF_SYMBOLS)), styles["BodyText"])
             if self.meta.id == "sls_rect":
                 from betoncheck.reporting.compact_report import rectangular_inputs_table
@@ -149,20 +150,20 @@ class ConcreteCheck:
                 flow.append(input_text)
             if not results.get("checks"):
                 if results.get("steps"):
-                    flow.append(Paragraph(escape(results["details"].translate(PDF_SYMBOLS)), styles["BodyText"]))
+                    flow.append(Paragraph(escape(report_tr(results["details"]).translate(PDF_SYMBOLS)), styles["BodyText"]))
                     flow.extend(report_trace(results, self.sources))
                 if include_sketches:
                     flow.extend(report_element_sketches(self, element))
                 continue
-            flow.append(Paragraph(escape(results["details"].translate(PDF_SYMBOLS)), styles["BodyText"]))
-            rows = [["Kontrola", "Zahteva", "Meja", "Izkoriščenost", "Status"]]
+            flow.append(Paragraph(escape(report_tr(results["details"]).translate(PDF_SYMBOLS)), styles["BodyText"]))
+            rows = [[report_tr(heading) for heading in ("Kontrola", "Zahteva", "Meja", "Izkoriščenost", "Status")]]
             for row in results["checks"]:
                 rows.append([
-                    Paragraph(escape(row["label"]), styles["BodyText"]),
+                    Paragraph(escape(report_tr(row["label"])), styles["BodyText"]),
                     display_value(row["demand"], row["unit"]),
                     display_value(row["limit"], row["unit"]),
                     display_ratio(row["ratio"]),
-                    "OK" if row["ratio"] <= 1 else "NI OK",
+                    "OK" if row["ratio"] <= 1 else report_tr("NI OK"),
                 ])
             table = Table(rows, colWidths=(145, 85, 85, 77, 48), repeatRows=1, hAlign="LEFT")
             table.setStyle(TableStyle([
@@ -185,12 +186,12 @@ class ConcreteCheck:
                 drawing.width *= 0.88
                 drawing.height *= 0.88
                 flow.append(KeepTogether([
-                    Paragraph("Interakcijski diagram N–M", styles["Heading3"]),
+                    Paragraph(report_tr("Interakcijski diagram N–M"), styles["Heading3"]),
                     drawing,
-                    Paragraph(escape(demand), styles["BodyText"]),
+                    Paragraph(escape(report_tr(demand)), styles["BodyText"]),
                 ]))
                 flow.extend([PageBreak(), Paragraph(name, styles["Heading2"]),
-                             Paragraph("Vhodni podatki", styles["Heading3"]), input_text])
+                             Paragraph(report_tr("Vhodni podatki"), styles["Heading3"]), input_text])
             flow.extend(report_trace(results, self.sources, context=name if interaction else ""))
             if include_sketches:
                 flow.extend(report_element_sketches(self, element))
@@ -234,9 +235,9 @@ def report_trace(results: dict, sources: str = "", context: str = "") -> list:
         body.fontSize, body.leading = 9, 11
 
     def paragraph(value: str):
-        return Paragraph(escape(value.translate(PDF_SYMBOLS)), body)
+        return Paragraph(escape(report_tr(value).translate(PDF_SYMBOLS)), body)
 
-    flow = [Paragraph("Postopek izračuna", styles["Heading3"])]
+    flow = [Paragraph(report_tr("Postopek izračuna"), styles["Heading3"])]
     if sources:
         flow.append(paragraph(sources))
     steps = results.get("steps")
@@ -251,7 +252,7 @@ def report_trace(results: dict, sources: str = "", context: str = "") -> list:
         label, formula, value = values
         rows.append([
             paragraph(label),
-            Paragraph(math_markup(formula), formula_style(size=body.fontSize)),
+            Paragraph(math_markup(report_tr(formula)), formula_style(size=body.fontSize)),
             Paragraph(escape(value), formula_style(size=body.fontSize)),
         ])
     table = Table(rows, colWidths=(110, 239, 91), repeatRows=2 if context else 1, hAlign="LEFT")

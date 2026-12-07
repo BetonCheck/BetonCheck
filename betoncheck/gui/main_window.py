@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QTabBar,
     QTabWidget,
+    QToolBar,
     QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -43,6 +44,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from betoncheck.gui.ui_language import install_language, localize, localize_row, localize_tab, refresh_localized
+from betoncheck.localization import LANGUAGES, language_code, tr
 from betoncheck.core.models import (
     Element, Project, ProjectSaveConflict, TaskInstance, load_project_snapshot, project_file_revision, save_project,
     write_json_atomically,
@@ -53,8 +56,9 @@ from betoncheck.gui.diagnostics_dialog import DiagnosticsDialog
 from betoncheck.gui.export_file import choose_export_path, export_label
 from betoncheck.gui.results_overview import ResultsOverview, search_text
 from betoncheck.gui.shear_slab_widget import ShearSlabWidget
-from betoncheck.gui.styling import THEME_STYLES, UI_METRICS
-from betoncheck.gui.workspace_icons import brand_icon, workspace_icon
+from betoncheck.gui.styling import UI_METRICS, apply_application_style
+from betoncheck.gui.window_layout import AdaptiveRow, FrameGrip, ProjectPage, WorkspaceTabs, fit_window, saved_bounds, size_dialog
+from betoncheck.gui.workspace_icons import brand_icon, task_icon, workspace_icon
 from betoncheck.reporting.pdf_report import build_project_report_pdf
 from betoncheck.reporting.report_selection import prepare_report
 from betoncheck.tasks.concrete_checks import ConcreteCheck
@@ -156,18 +160,22 @@ class CustomTitleBar(QWidget):
         self._min_btn = TitleBarControlButton("min", self)
         self._min_btn.setObjectName("titleBarControl")
         self._min_btn.setFixedSize(46, 30)
+        localize(self._min_btn, "Pomanjšaj", "setAccessibleName")
         self._min_btn.clicked.connect(self._window.showMinimized)
         self._right_layout.addWidget(self._min_btn)
 
         self._max_btn = TitleBarControlButton("max", self)
         self._max_btn.setObjectName("titleBarControl")
         self._max_btn.setFixedSize(46, 30)
+        localize(self._max_btn, lambda: tr("Obnovi velikost" if window.isMaximized() else "Povečaj okno"),
+                 "setAccessibleName")
         self._max_btn.clicked.connect(self._toggle_max_restore)
         self._right_layout.addWidget(self._max_btn)
 
         self._close_btn = TitleBarControlButton("close", self)
         self._close_btn.setObjectName("titleBarClose")
         self._close_btn.setFixedSize(46, 30)
+        localize(self._close_btn, "Zapri", "setAccessibleName")
         self._close_btn.clicked.connect(self._window.close)
         self._right_layout.addWidget(self._close_btn)
 
@@ -303,7 +311,7 @@ class ProjectInfoWidget(QWidget):
         layout.setContentsMargins(18, 18, 18, 18)
         layout.setSpacing(12)
 
-        title = QLabel("Podatki o projektu")
+        title = localize(QLabel(""), "Podatki o projektu")
         title.setObjectName("pageTitle")
         layout.addWidget(title)
 
@@ -326,23 +334,23 @@ class ProjectInfoWidget(QWidget):
         self.logo_edit = QLineEdit(project.company_logo_path)
         self.path_edit = QLineEdit(str(project_dir))
         for label, edit in (
-            ("Naziv", self.name_edit), ("Oznaka projekta", self.reference_edit), ("Revizija", self.revision_edit),
-            ("Naročnik", self.client_edit), ("Pripravil", self.author_edit),
+            (tr("Naziv"), self.name_edit), (tr("Oznaka projekta"), self.reference_edit), (tr("Revizija"), self.revision_edit),
+            (tr("Naročnik"), self.client_edit), (tr("Pripravil"), self.author_edit),
         ):
-            form.addRow(label, edit)
+            localize_row(form, label, edit)
 
         self.reference_edit.setMaxLength(120)
-        self.reference_edit.setPlaceholderText("npr. AB-2026-014")
+        localize(self.reference_edit, "npr. AB-2026-014", "setPlaceholderText")
         self.revision_edit.setMaxLength(60)
-        self.revision_edit.setPlaceholderText("npr. R01")
-        form.addRow("Logotip podjetja", self._browse_row(self.logo_edit, self._browse_logo_path))
+        localize(self.revision_edit, "npr. R01", "setPlaceholderText")
+        localize_row(form, "Logotip podjetja", self._browse_row(self.logo_edit, self._browse_logo_path))
 
         self.notes_edit = QPlainTextEdit(project.report_notes)
-        self.notes_edit.setPlaceholderText("npr. Obseg računa ali spremembe v tej reviziji")
+        localize(self.notes_edit, "npr. Obseg računa ali spremembe v tej reviziji", "setPlaceholderText")
         self.notes_edit.setMinimumHeight(78)
         self.notes_edit.setMaximumHeight(120)
-        form.addRow("Opombe v PDF-ju", self.notes_edit)
-        form.addRow("Mapa projekta", self._browse_row(self.path_edit, self._browse_project_path))
+        localize_row(form, "Opombe v PDF-ju", self.notes_edit)
+        localize_row(form, "Mapa projekta", self._browse_row(self.path_edit, self._browse_project_path))
 
         self.metadata_edits = {
             "name": self.name_edit, "reference": self.reference_edit, "revision": self.revision_edit,
@@ -354,12 +362,12 @@ class ProjectInfoWidget(QWidget):
         scroll.setWidget(document)
         layout.addWidget(scroll, 1)
 
-        hint = QLabel("Podatki se vključijo v PDF. Spremembo mape potrdite z gumbom Uporabi.")
+        hint = localize(QLabel(""), "Podatki se vključijo v PDF. Spremembo mape potrdite z gumbom Uporabi.")
         hint.setObjectName("mutedLabel")
         hint.setWordWrap(True)
         actions = QHBoxLayout()
         actions.addWidget(hint, 1)
-        self.save_btn = QPushButton("Uporabi")
+        self.save_btn = localize(QPushButton(""), "Uporabi")
         self.save_btn.setObjectName("primaryButton")
         self.save_btn.clicked.connect(self._emit_save)
         actions.addWidget(self.save_btn)
@@ -370,7 +378,7 @@ class ProjectInfoWidget(QWidget):
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
-        button = QPushButton("Izberi …")
+        button = localize(QPushButton(""), "Izberi …")
         button.setObjectName("secondaryButton")
         button.clicked.connect(browse)
         layout.addWidget(edit, 1)
@@ -380,14 +388,14 @@ class ProjectInfoWidget(QWidget):
     def _browse_project_path(self):
         base = self.path_edit.text().strip() or str(Path.home())
         current = Path(base)
-        selected = QFileDialog.getExistingDirectory(self, "Izberi novo nadrejeno mapo", str(current.parent))
+        selected = QFileDialog.getExistingDirectory(self, tr("Izberi novo nadrejeno mapo"), str(current.parent))
         if selected:
             self.path_edit.setText(str(Path(selected) / current.name))
 
     def _browse_logo_path(self):
         base = str(Path(self.logo_edit.text().strip()).parent) if self.logo_edit.text().strip() else str(Path.home())
         selected, _ = QFileDialog.getOpenFileName(
-            self, "Izberi logotip podjetja", base,
+            self, tr("Izberi logotip podjetja"), base,
             "Slike (*.png *.jpg *.jpeg *.bmp *.svg *.webp);;Vse datoteke (*.*)",
         )
         if selected:
@@ -462,7 +470,7 @@ class DetachedWorkspaceWindow(QMainWindow):
         self._dock_in_progress = False
         self.confirm_close = None
         self.setWindowTitle(f"BetonCheck - {title}")
-        self.resize(1220, 760)
+        size_dialog(self, 1220, 760)
         self._content = content
 
         self._title_bar = CustomTitleBar(self, self.windowTitle())
@@ -474,21 +482,17 @@ class DetachedWorkspaceWindow(QMainWindow):
         host_layout.setSpacing(6)
         host_layout.addWidget(self._content, 1)
         self.setCentralWidget(host)
+        self.resize_grip = FrameGrip(self)
 
         self._dock_btn = QToolButton(self._title_bar)
         self._dock_btn.setObjectName("dockBackButton")
         self._dock_btn.setAutoRaise(True)
         self._dock_btn.setFixedSize(22, 22)
-        self._dock_btn.setToolTip("Vrni v glavno okno")
+        localize(self._dock_btn, "Vrni v glavno okno", "setToolTip")
         self._dock_btn.clicked.connect(self.request_dock)
         self._title_bar.add_right_widget(self._dock_btn)
-        parent_theme = getattr(parent, "current_theme", "light")
-        self.apply_theme_icons(parent_theme)
-
-    def apply_theme_icons(self, theme: str):
         assets_dir = Path(__file__).resolve().parent / "assets"
-        icon_name = "dock_back_light.svg" if theme == "dark" else "dock_back.svg"
-        self._dock_btn.setIcon(QIcon(str(assets_dir / icon_name)))
+        self._dock_btn.setIcon(QIcon(str(assets_dir / "dock_back.svg")))
 
     def _take_content(self) -> Optional[QWidget]:
         if self._content is None:
@@ -531,36 +535,36 @@ class DetachedWorkspaceWindow(QMainWindow):
 class NewProjectDialog(QDialog):
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
-        self.setWindowTitle("Nov projekt")
-        self.resize(560, 170)
+        localize(self, "Nov projekt", "setWindowTitle")
+        size_dialog(self, 560, 170)
 
         root = QVBoxLayout(self)
         form = QFormLayout()
 
         self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("npr. Poslovna stavba")
-        form.addRow("Naziv projekta", self.name_edit)
+        localize(self.name_edit, "npr. Poslovna stavba", "setPlaceholderText")
+        localize_row(form, "Naziv projekta", self.name_edit)
 
         path_row = QHBoxLayout()
         self.path_edit = QLineEdit()
-        self.path_edit.setPlaceholderText("Izberi ali vnesi nadrejeno mapo")
-        browse_btn = QPushButton("Izberi …")
+        localize(self.path_edit, "Izberi ali vnesi nadrejeno mapo", "setPlaceholderText")
+        browse_btn = localize(QPushButton(""), "Izberi …")
         browse_btn.clicked.connect(self.browse_path)
         path_row.addWidget(self.path_edit, 1)
         path_row.addWidget(browse_btn, 0)
-        form.addRow("Nadrejena mapa", path_row)
+        localize_row(form, "Nadrejena mapa", path_row)
 
         root.addLayout(form)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText("Ustvari projekt")
-        buttons.button(QDialogButtonBox.Cancel).setText("Prekliči")
+        buttons.button(QDialogButtonBox.Ok).setText(tr("Ustvari projekt"))
+        buttons.button(QDialogButtonBox.Cancel).setText(tr("Prekliči"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
 
     def browse_path(self):
-        d = QFileDialog.getExistingDirectory(self, "Izberi nadrejeno mapo")
+        d = QFileDialog.getExistingDirectory(self, tr("Izberi nadrejeno mapo"))
         if d:
             self.path_edit.setText(d)
 
@@ -578,14 +582,21 @@ class MainWindow(QMainWindow):
         self._maximize_on_first_show = True
         self._startup_monitor_applied = False
         self.startup_monitor_id = "primary"
+        self.window_layout: dict = {}
+        self.navigator_width = 218
+        self.inspector_width = 0
+        self.report_pane_widths = (235, 190)
+        self.navigator_visible = True
+        self._startup_monitor_changed = False
         self._monitor_action_group: Optional[QActionGroup] = None
         self.default_project_root: Optional[Path] = None
-        self.current_theme = "light"
         self.include_report_sketches = True
         self.detailed_pdf_report = False
         self.recent_projects: list[Path] = []
+        self.ui_language = "sl"
         self._closing_application = False
         self._load_ui_settings()
+        install_language(self.ui_language)
 
         self.title_bar = CustomTitleBar(self, self.windowTitle())
         self.app_menu_bar = QMenuBar(self)
@@ -600,7 +611,7 @@ class MainWindow(QMainWindow):
         self.setMenuWidget(self._top_menu_container)
 
         self.workspace_projects: dict[QWidget, WorkspaceProject] = {}
-        self.workspace_tabs = QTabWidget()
+        self.workspace_tabs = WorkspaceTabs()
         self.workspace_tabs.setObjectName("workspaceTabs")
         workspace_bar = DetachableTabBar(self.workspace_tabs)
         workspace_bar.detach_requested.connect(self.on_workspace_tab_detach_requested)
@@ -614,7 +625,7 @@ class MainWindow(QMainWindow):
         self.new_project_pane_btn = QPushButton("+")
         self.new_project_pane_btn.setObjectName("panePlusButton")
         self.new_project_pane_btn.setCursor(Qt.PointingHandCursor)
-        self.new_project_pane_btn.setToolTip("Nov projekt")
+        localize(self.new_project_pane_btn, "Nov projekt", "setToolTip")
         self.new_project_pane_btn.setFixedSize(28, 28)
         self.new_project_pane_btn.clicked.connect(self.on_new_project_plus_clicked)
         self.dock_all_btn = QToolButton(self.app_menu_bar)
@@ -622,7 +633,7 @@ class MainWindow(QMainWindow):
         self.dock_all_btn.setAutoRaise(True)
         self.dock_all_btn.setIcon(QIcon(str(Path(__file__).resolve().parent / "assets" / "dock_all.svg")))
         self.dock_all_btn.setFixedSize(22, 22)
-        self.dock_all_btn.setToolTip("Vrni vse projekte v glavno okno")
+        localize(self.dock_all_btn, "Vrni vse projekte v glavno okno", "setToolTip")
         self.dock_all_btn.setCursor(Qt.PointingHandCursor)
         self.dock_all_btn.setVisible(False)
         self.dock_all_btn.clicked.connect(self.dock_all_tabs)
@@ -634,15 +645,16 @@ class MainWindow(QMainWindow):
         self.workspace_tabs.tabBar().installEventFilter(self)
         self.workspace_tabs.tabBar().tabMoved.connect(lambda *_: self._position_tabbar_buttons())
         self.setCentralWidget(self.workspace_tabs)
+        self.resize_grip = FrameGrip(self)
 
         self.start_tab = self._build_start_tab()
-        self.workspace_tabs.addTab(self.start_tab, "Začetek")
+        localize_tab(self.workspace_tabs, self.start_tab, "Začetek", workspace_icon("home"))
         self.refresh_recent_list()
 
         self.detached_workspace_tabs: dict[QWidget, DetachedWorkspaceWindow] = {}
 
         self._make_actions()
-        self._apply_modern_theme()
+        apply_application_style(QApplication.instance())
         self._position_tabbar_buttons()
         QTimer.singleShot(0, self._position_tabbar_buttons)
         self._update_dock_all_visibility()
@@ -661,38 +673,6 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._position_tabbar_buttons()
-
-    def _apply_modern_theme(self):
-        assets_dir = Path(__file__).resolve().parent / "assets"
-        close_icon_name = "close_tab_light.svg" if self.current_theme == "dark" else "close_tab.svg"
-        close_icon_path = (assets_dir / close_icon_name).as_posix()
-        dock_all_name = "dock_all_light.svg" if self.current_theme == "dark" else "dock_all.svg"
-        self.dock_all_btn.setIcon(QIcon(str(assets_dir / dock_all_name)))
-        for detached in self.detached_workspace_tabs.values():
-            detached.apply_theme_icons(self.current_theme)
-        app = QApplication.instance()
-        if app is None:
-            return
-        if app.style().objectName().lower() != "fusion":
-            app.setStyle("Fusion")
-        app.setProperty("betonTheme", self.current_theme)
-        style = self._build_theme_stylesheet(self.current_theme)
-        app.setStyleSheet(style.replace("__CLOSE_ICON__", close_icon_path))
-
-    def _build_theme_stylesheet(self, theme: str) -> str:
-        return THEME_STYLES.get(theme, THEME_STYLES["light"])
-
-    def set_theme(self, theme: str):
-        if theme not in ("light", "dark"):
-            return
-        if self.current_theme == theme:
-            return
-        self.current_theme = theme
-        self._apply_modern_theme()
-        self._save_ui_settings()
-        if hasattr(self, "theme_light_action") and hasattr(self, "theme_dark_action"):
-            self.theme_light_action.setChecked(theme == "light")
-            self.theme_dark_action.setChecked(theme == "dark")
 
     def on_new_project_plus_clicked(self):
         base = self.new_project_pane_btn.geometry()
@@ -855,96 +835,120 @@ class MainWindow(QMainWindow):
     def _make_actions(self):
         menubar = self.app_menu_bar
 
-        filem = menubar.addMenu("Datoteka")
+        filem = localize(menubar.addMenu(""), "Datoteka", "setTitle")
 
-        a_new = QAction("Nov projekt", self)
+        a_new = localize(QAction("", self), "Nov projekt")
         a_new.setShortcut(QKeySequence.New)
         a_new.triggered.connect(self.new_project)
         filem.addAction(a_new)
 
-        a_open = QAction("Odpri projekt …", self)
+        a_open = localize(QAction("", self), "Odpri projekt …")
         a_open.setShortcut(QKeySequence.Open)
         a_open.triggered.connect(self.open_project)
         filem.addAction(a_open)
 
-        a_open_example = QAction("Projektne predloge", self)
+        a_open_example = localize(QAction("", self), "Projektne predloge")
         a_open_example.triggered.connect(self.open_example)
         filem.addAction(a_open_example)
 
-        a_save = QAction("Shrani", self)
+        a_save = localize(QAction("", self), "Shrani")
         a_save.setShortcut(QKeySequence.Save)
         a_save.triggered.connect(self.save)
         filem.addAction(a_save)
 
-        a_save_as = QAction("Shrani kot …", self)
+        a_save_as = localize(QAction("", self), "Shrani kot …")
         a_save_as.setShortcut(QKeySequence.SaveAs)
         a_save_as.triggered.connect(self.save_as)
         filem.addAction(a_save_as)
 
         filem.addSeparator()
 
-        a_exit = QAction("Zapri program", self)
+        a_exit = localize(QAction("", self), "Zapri program")
         a_exit.triggered.connect(self.close)
         filem.addAction(a_exit)
 
-        settingsm = menubar.addMenu("Nastavitve")
+        settingsm = localize(menubar.addMenu(""), "Nastavitve", "setTitle")
         self._build_settings_menu(settingsm)
 
-        aboutm = menubar.addMenu("O programu")
+        aboutm = localize(menubar.addMenu(""), "O programu", "setTitle")
 
-        a_about_program = QAction("Program", self)
+        a_about_program = localize(QAction("", self), "Program")
         a_about_program.triggered.connect(self.show_program_info)
         aboutm.addAction(a_about_program)
 
-        a_version = QAction("Različica programa", self)
+        a_version = localize(QAction("", self), "Različica programa")
         a_version.triggered.connect(self.show_version_info)
         aboutm.addAction(a_version)
 
     def _build_settings_menu(self, menu: QMenu):
-        display_menu = menu.addMenu("Prikaz")
-        theme_menu = display_menu.addMenu("Tema")
-        self.theme_light_action = QAction("Svetla", self)
-        self.theme_light_action.setCheckable(True)
-        self.theme_light_action.setChecked(self.current_theme == "light")
-        self.theme_light_action.triggered.connect(lambda checked: self.set_theme("light") if checked else None)
-        self.theme_dark_action = QAction("Temna", self)
-        self.theme_dark_action.setCheckable(True)
-        self.theme_dark_action.setChecked(self.current_theme == "dark")
-        self.theme_dark_action.triggered.connect(lambda checked: self.set_theme("dark") if checked else None)
-        display_group = QActionGroup(self)
-        display_group.setExclusive(True)
-        display_group.addAction(self.theme_light_action)
-        display_group.addAction(self.theme_dark_action)
-        theme_menu.addAction(self.theme_light_action)
-        theme_menu.addAction(self.theme_dark_action)
+        language_menu = localize(menu.addMenu(""), "Jezik", "setTitle")
+        language_actions = QActionGroup(language_menu)
+        language_actions.setExclusive(True)
+        self.language_actions = {}
+        for code, label in LANGUAGES:
+            action = language_menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(self.ui_language == code)
+            language_actions.addAction(action)
+            self.language_actions[code] = action
+            action.triggered.connect(lambda checked, code=code: self.set_interface_language(code) if checked else None)
+        display_menu = localize(menu.addMenu(""), "Prikaz", "setTitle")
 
-        monitor_menu = display_menu.addMenu("Monitor")
+        monitor_menu = localize(display_menu.addMenu(""), "Monitor", "setTitle")
         monitor_menu.aboutToShow.connect(self._rebuild_monitor_menu)
         self._monitor_menu = monitor_menu
         self._rebuild_monitor_menu()
 
-        self.show_start_tab_action = QAction("Prikaži začetni zavihek", self)
+        self.show_start_tab_action = localize(QAction("", self), "Prikaži začetni zavihek")
         self.show_start_tab_action.setCheckable(True)
         self.show_start_tab_action.setChecked(True)
         self.show_start_tab_action.toggled.connect(self.toggle_start_tab)
         display_menu.addAction(self.show_start_tab_action)
 
-        project_path_action = QAction("Privzeta mapa projektov …", self)
+        project_path_action = localize(QAction("", self), "Privzeta mapa projektov …")
         project_path_action.triggered.connect(self.set_default_project_root)
         menu.addAction(project_path_action)
 
-        report_menu = menu.addMenu("Poročilo PDF")
-        self.include_sketches_action = QAction("Vključi skice elementov", self)
+        report_menu = localize(menu.addMenu(""), "Poročilo PDF", "setTitle")
+        self.include_sketches_action = localize(QAction("", self), "Vključi skice elementov")
         self.include_sketches_action.setCheckable(True)
         self.include_sketches_action.setChecked(self.include_report_sketches)
         self.include_sketches_action.toggled.connect(self.set_report_sketches)
         report_menu.addAction(self.include_sketches_action)
-        detailed_action = QAction("Podrobni računski postopek", self)
+        detailed_action = localize(QAction("", self), "Podrobni računski postopek")
         detailed_action.setCheckable(True)
         detailed_action.setChecked(self.detailed_pdf_report)
-        detailed_action.setToolTip("Vključi vse vmesne vrednosti in enačbe v PDF")
+        localize(detailed_action, "Vključi vse vmesne vrednosti in enačbe v PDF", "setToolTip")
         detailed_action.toggled.connect(self.set_detailed_pdf_report)
         report_menu.addAction(detailed_action)
+
+    def set_interface_language(self, language: str):
+        language = language_code(language)
+        if self.ui_language == language:
+            return
+        self.ui_language = language
+        self.language_actions[language].setChecked(True)
+        install_language(language)
+        refresh_localized(self)
+        for workspace in self.workspace_projects.values():
+            self.retranslate_workspace(workspace)
+        self._position_tabbar_buttons()
+        self._save_ui_settings()
+
+    def retranslate_workspace(self, workspace):
+        labels = {"system": "Projekt", "checks": "Kontrole", "results": "Rezultati",
+                  "project_info": "Podatki o projektu", "report_editor": "Urejevalnik poročila",
+                  "results_overview": "Pregled kontrol"}
+        titles = {task.id: task.title for task in workspace.project.tasks}
+        root = workspace.ui.tree.invisibleRootItem()
+        for index in range(root.childCount()):
+            group = root.child(index)
+            for item in (group, *(group.child(row) for row in range(group.childCount()))):
+                kind, identifier = item.data(0, Qt.UserRole)
+                if title := (titles if kind == "task" else labels).get(identifier):
+                    item.setText(0, tr(title))
+                    item.setToolTip(0, tr(title))
+        self._refresh_workspace_status(workspace)
 
     def set_detailed_pdf_report(self, enabled: bool):
         self.detailed_pdf_report = enabled
@@ -955,7 +959,7 @@ class MainWindow(QMainWindow):
         self._save_ui_settings()
 
     def set_default_project_root(self):
-        d = QFileDialog.getExistingDirectory(self, "Izberi privzeto mapo projektov")
+        d = QFileDialog.getExistingDirectory(self, tr("Izberi privzeto mapo projektov"))
         if not d:
             return
         self.default_project_root = Path(d).expanduser().resolve()
@@ -963,7 +967,7 @@ class MainWindow(QMainWindow):
         QMessageBox.information(
             self,
             "BetonCheck",
-            f"Privzeta mapa projektov\n{self.default_project_root}\n\nProgram bo v njej samodejno ustvaril mape novih projektov.",
+            tr(f"Privzeta mapa projektov\n{self.default_project_root}\n\nProgram bo v njej samodejno ustvaril mape novih projektov."),
         )
 
     def _ui_settings_file(self) -> Path:
@@ -979,8 +983,7 @@ class MainWindow(QMainWindow):
             return
         if not isinstance(data, dict):
             return
-        if data.get("theme") in ("light", "dark"):
-            self.current_theme = data["theme"]
+        self.ui_language = language_code(data.get("language"))
         if isinstance(data.get("include_report_sketches"), bool):
             self.include_report_sketches = data["include_report_sketches"]
         if isinstance(data.get("detailed_pdf_report"), bool):
@@ -991,6 +994,20 @@ class MainWindow(QMainWindow):
         monitor_id = data.get("startup_monitor")
         if isinstance(monitor_id, str) and monitor_id.strip():
             self.startup_monitor_id = monitor_id
+        window_layout = data.get("window_layout")
+        if isinstance(window_layout, dict):
+            self.window_layout = window_layout
+        navigator_width = data.get("navigator_width")
+        if type(navigator_width) is int and 140 <= navigator_width <= 1600:
+            self.navigator_width = navigator_width
+        inspector_width = data.get("inspector_width")
+        if type(inspector_width) is int and 250 <= inspector_width <= 1600:
+            self.inspector_width = inspector_width
+        widths = data.get("report_pane_widths")
+        if isinstance(widths, list) and len(widths) == 2 and all(type(width) is int and 100 <= width <= 1600 for width in widths):
+            self.report_pane_widths = tuple(widths)
+        if isinstance(data.get("navigator_visible"), bool):
+            self.navigator_visible = data["navigator_visible"]
         project_root = data.get("default_project_root")
         if isinstance(project_root, str) and project_root.strip():
             try:
@@ -1002,15 +1019,20 @@ class MainWindow(QMainWindow):
         data = {
             "startup_monitor": self.startup_monitor_id,
             "default_project_root": str(self.default_project_root) if self.default_project_root is not None else None,
-            "theme": self.current_theme,
             "include_report_sketches": self.include_report_sketches,
             "detailed_pdf_report": self.detailed_pdf_report,
             "recent_projects": [str(path) for path in self.recent_projects],
+            "language": self.ui_language,
+            "window_layout": self.window_layout,
+            "navigator_width": self.navigator_width,
+            "inspector_width": self.inspector_width,
+            "report_pane_widths": list(self.report_pane_widths),
+            "navigator_visible": self.navigator_visible,
         }
         try:
             write_json_atomically(self._ui_settings_file(), data)
         except OSError:
-            self.statusBar().showMessage("Nastavitev ni bilo mogoče shraniti.", 4000)
+            self.statusBar().showMessage(tr("Nastavitev ni bilo mogoče shraniti."), 4000)
 
     def _monitor_id_for_screen(self, screen) -> str:
         g = screen.geometry()
@@ -1034,7 +1056,7 @@ class MainWindow(QMainWindow):
         self._monitor_action_group = group
 
         try:
-            primary_action = QAction("Glavni zaslon", self)
+            primary_action = localize(QAction("", self), "Glavni zaslon")
             primary_action.setCheckable(True)
             primary_action.setChecked(self.startup_monitor_id == "primary")
             primary_action.triggered.connect(lambda checked: self._set_startup_monitor("primary") if checked else None)
@@ -1066,6 +1088,8 @@ class MainWindow(QMainWindow):
         if self.startup_monitor_id == monitor_id:
             return
         self.startup_monitor_id = monitor_id
+        self._startup_monitor_changed = True
+        self.window_layout.pop("bounds", None)
         self._save_ui_settings()
 
     def _resolve_startup_screen(self):
@@ -1077,22 +1101,28 @@ class MainWindow(QMainWindow):
         for screen in screens:
             if self._monitor_id_for_screen(screen) == self.startup_monitor_id:
                 return screen
+        screen_name = self.startup_monitor_id.partition("|")[0]
+        named = [screen for screen in screens if screen.name() == screen_name]
+        if len(named) == 1:
+            return named[0]
         return QGuiApplication.primaryScreen() or screens[0]
 
     def _apply_startup_monitor(self):
         target_screen = self._resolve_startup_screen()
         if target_screen is None:
             return
+        screens = QGuiApplication.screens()
+        preferred = target_screen.availableGeometry()
+        saved = saved_bounds(self.window_layout.get("bounds"))
+        bounds = fit_window(saved, [screen.availableGeometry() for screen in screens], preferred)
+        actual = next((screen for screen in screens if screen.availableGeometry().contains(bounds.center())), target_screen)
         wh = self.windowHandle()
-        if wh is not None and wh.screen() is not target_screen:
-            wh.setScreen(target_screen)
-
-        geo = target_screen.availableGeometry()
-        w = min(1260, geo.width())
-        h = min(760, geo.height())
-        x = geo.x() + max(0, (geo.width() - w) // 2)
-        y = geo.y() + max(0, (geo.height() - h) // 2)
-        self.setGeometry(x, y, w, h)
+        if wh is not None and wh.screen() is not actual:
+            wh.setScreen(actual)
+        self.setGeometry(bounds)
+        maximize = self.window_layout.get("maximized")
+        if isinstance(maximize, bool):
+            self._maximize_on_first_show = maximize
 
     def _next_auto_project_name(self, root: Path) -> str:
         used: set[int] = set()
@@ -1110,65 +1140,43 @@ class MainWindow(QMainWindow):
         return f"{n}_project"
 
     @staticmethod
-    def _workspace_command(name, icon_name, callback=None, tooltip=None) -> QToolButton:
-        button = QToolButton()
-        button.setObjectName("workspaceCommand")
-        button.setText(name)
-        button.setIcon(workspace_icon(icon_name))
-        button.setIconSize(QSize(23, 23))
-        button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-        button.setMinimumSize(66, 49)
-        button.setToolTip(tooltip or name)
+    def _workspace_command(toolbar, name, icon_name, callback=None, tooltip=None) -> QAction:
+        action = localize(toolbar.addAction(workspace_icon(icon_name), ""), name)
+        localize(action, tooltip or name, "setToolTip")
         if callback is not None:
-            button.clicked.connect(callback)
-        return button
-
-    @staticmethod
-    def _command_group(label: str, *buttons: QToolButton) -> QWidget:
-        group = QWidget()
-        group.setObjectName("commandGroup")
-        layout = QVBoxLayout(group)
-        layout.setContentsMargins(5, 0, 6, 3)
-        layout.setSpacing(0)
-        commands = QHBoxLayout()
-        commands.setSpacing(1)
-        for button in buttons:
-            commands.addWidget(button)
-        caption = QLabel(label)
-        caption.setObjectName("commandGroupName")
-        caption.setAlignment(Qt.AlignCenter)
-        layout.addLayout(commands)
-        layout.addWidget(caption)
-        return group
+            action.triggered.connect(callback)
+        toolbar.widgetForAction(action).setObjectName("workspaceCommand")
+        return action
 
     def _build_start_tab(self) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
         page = QWidget()
+        scroll.setWidget(page)
         root = QVBoxLayout(page)
         root.setContentsMargins(22, 18, 22, 18)
         root.setSpacing(16)
 
         header = QHBoxLayout()
-        heading = QLabel("Začetek")
+        heading = localize(QLabel(""), "Začetek")
         heading.setObjectName("startTitle")
         header.addWidget(heading, 1)
         for text, icon_name, callback in (
             ("Nov projekt", "add", self.new_project), ("Odpri projekt", "open", self.open_project),
         ):
-            button = QPushButton(text)
+            button = localize(QPushButton(), text)
             button.setIcon(workspace_icon(icon_name))
             button.setObjectName("primaryButton" if icon_name == "add" else "secondaryButton")
             button.clicked.connect(callback)
             header.addWidget(button)
         root.addLayout(header)
 
-        panels = QHBoxLayout()
-        panels.setSpacing(14)
         recent_panel = QWidget()
         recent_panel.setObjectName("landingPanel")
-        recent_panel.setFixedWidth(UI_METRICS["side_panel_content_width"])
+        recent_panel.setMaximumWidth(UI_METRICS["side_panel_content_width"])
         recent_layout = QVBoxLayout(recent_panel)
         recent_layout.setContentsMargins(12, 12, 12, 12)
-        recent_title = QLabel("Nedavni projekti")
+        recent_title = localize(QLabel(""), "Nedavni projekti")
         recent_title.setObjectName("sectionTitle")
         recent_layout.addWidget(recent_title)
         self.recent_list = QListWidget()
@@ -1176,19 +1184,18 @@ class MainWindow(QMainWindow):
         self.recent_list.setAlternatingRowColors(True)
         self.recent_list.itemActivated.connect(self.open_recent_project)
         recent_layout.addWidget(self.recent_list, 1)
-        self.recent_empty = QLabel("Odprti projekti se prikažejo tukaj.")
+        self.recent_empty = localize(QLabel(""), "Odprti projekti se prikažejo tukaj.")
         self.recent_empty.setObjectName("mutedLabel")
         self.recent_empty.setWordWrap(True)
         recent_layout.addWidget(self.recent_empty)
         recent_layout.addStretch(0)
-        panels.addWidget(recent_panel)
 
         templates = QWidget()
         templates.setObjectName("landingPanel")
         templates.setMaximumWidth(880)
         layout = QVBoxLayout(templates)
         layout.setContentsMargins(14, 12, 14, 14)
-        title = QLabel("Projektne predloge")
+        title = localize(QLabel(""), "Projektne predloge")
         title.setObjectName("sectionTitle")
         layout.addWidget(title)
         grid = QGridLayout()
@@ -1196,58 +1203,59 @@ class MainWindow(QMainWindow):
         examples = (
             ("AB nosilec", "beam", ("ec0_combinations", "uls_reinforcement", "uls_shear_detail", "sls_rect", "sls_deflection")),
             ("AB steber", "column", ("ec2_column_second_order", "ec2_rect_uls", "ec2_anchorage")),
-            ("Plošča in preboj", "slab", ("rc_slab_flexure", "ec2_strip_shear", "ec2_punching_links", "ec2_strip_steel_min")),
-            ("Detajliranje", "detail", ("ec2_cover", "ec2_anchorage", "ec2_wall_detail", "ec2_local_bearing")),
+            ("Plošča in preboj", "punch", ("rc_slab_flexure", "ec2_strip_shear", "ec2_punching_links", "ec2_strip_steel_min")),
+            ("Detajliranje", "rebar", ("ec2_cover", "ec2_anchorage", "ec2_wall_detail", "ec2_local_bearing")),
         )
         definitions = all_tasks()
         for index, (name, icon_name, task_ids) in enumerate(examples):
             button = QToolButton()
             button.setObjectName("templateTile")
-            button.setText(name)
+            localize(button, name)
             button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
             button.setIcon(workspace_icon(icon_name))
             button.setIconSize(QSize(39, 39))
             button.setMinimumSize(125, 92)
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            button.setToolTip("\\n".join(definitions[key].meta.name for key in task_ids))
+            localize(button, lambda ids=task_ids: "\n".join(tr(definitions[key].meta.name) for key in ids), "setToolTip")
             button.clicked.connect(lambda _checked, ids=task_ids: self.new_project_with_tasks(ids))
             grid.addWidget(button, index // 2, index % 2)
         layout.addLayout(grid)
         layout.addStretch(1)
-        panels.addWidget(templates, 1, Qt.AlignTop)
-        panels.addStretch()
-        root.addLayout(panels, 1)
-        return page
+        panels = AdaptiveRow(templates, recent_panel)
+        panels.box.setSpacing(14)
+        panels.box.setStretch(0, 1)
+        panels.box.setAlignment(templates, Qt.AlignTop)
+        panels.box.setAlignment(recent_panel, Qt.AlignTop)
+        root.addWidget(panels, 1)
+        return scroll
 
     def _create_project_tab(self) -> tuple[QWidget, ProjectUi]:
-        page = QWidget()
+        page = ProjectPage()
         root = QVBoxLayout(page)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        ribbon = QWidget()
+        ribbon = QToolBar()
         ribbon.setObjectName("commandStrip")
-        ribbon_layout = QHBoxLayout(ribbon)
-        ribbon_layout.setContentsMargins(7, 3, 5, 0)
-        ribbon_layout.setSpacing(0)
-        save = self._workspace_command("Shrani", "save",
-                                       lambda: self._save_workspace(self._workspace_for_tab(page)), "Shrani projekt (Ctrl+S)")
-        add = self._workspace_command("Dodaj kontrolo", "add",
-                                      lambda: self._add_workspace_task(self._workspace_for_tab(page)))
-        results = self._workspace_command("Pregled kontrol", "grid",
-                                          lambda: self.open_fixed_page("results_overview", self._workspace_for_tab(page)))
-        navigation = self._workspace_command("Kazalo", "navigator", tooltip="Prikaži ali skrij kazalo projekta")
+        ribbon.setIconSize(QSize(18, 18))
+        ribbon.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        navigation = self._workspace_command(ribbon, "Kazalo", "navigator", tooltip="Prikaži ali skrij kazalo projekta")
         navigation.setCheckable(True)
-        navigation.setChecked(True)
-        export = self._workspace_command("Izvozi PDF", "paper",
-                                         lambda: self.export_workspace_report(self._workspace_for_tab(page)))
-        report_editor = self._workspace_command("Uredi poročilo", "detail",
-                                                lambda: self.open_fixed_page("report_editor", self._workspace_for_tab(page)))
-        ribbon_layout.addWidget(self._command_group("Projekt", save))
-        ribbon_layout.addWidget(self._command_group("Kontrole", add, results))
-        ribbon_layout.addWidget(self._command_group("Prikaz", navigation))
-        ribbon_layout.addWidget(self._command_group("Poročilo", report_editor, export))
-        ribbon_layout.addStretch()
+        navigation.setChecked(self.navigator_visible)
+        self._workspace_command(ribbon, "Shrani", "save", lambda: self._save_workspace(self._workspace_for_tab(page)),
+                                "Shrani projekt (Ctrl+S)")
+        ribbon.addSeparator()
+        self._workspace_command(ribbon, "Dodaj kontrolo", "add", lambda: self._add_workspace_task(self._workspace_for_tab(page)))
+        self._workspace_command(ribbon, "Pregled kontrol", "chart",
+                                lambda: self.open_fixed_page("results_overview", self._workspace_for_tab(page)))
+        ribbon.addSeparator()
+        self._workspace_command(ribbon, "Uredi poročilo", "detail",
+                                lambda: self.open_fixed_page("report_editor", self._workspace_for_tab(page)))
+        self._workspace_command(ribbon, "Izvozi PDF", "paper", lambda: self.export_workspace_report(self._workspace_for_tab(page)))
+        overflow = ribbon.findChild(QToolButton, "qt_toolbar_ext_button")
+        if overflow is not None:
+            localize(overflow, "Več ukazov", "setToolTip")
+            localize(overflow, "Več ukazov", "setAccessibleName")
         root.addWidget(ribbon)
 
         splitter = QSplitter(Qt.Horizontal)
@@ -1264,15 +1272,15 @@ class MainWindow(QMainWindow):
         nav_header.setObjectName("navigationCaption")
         nav_layout = QHBoxLayout(nav_header)
         nav_layout.setContentsMargins(10, 5, 8, 5)
-        nav_title = QLabel("Kazalo projekta")
+        nav_title = localize(QLabel(""), "Kazalo projekta")
         nav_title.setObjectName("sectionTitle")
         nav_layout.addWidget(nav_title, 1)
         close_nav = QToolButton()
         close_nav.setObjectName("navigatorClose")
         close_nav.setText("×")
         close_nav.setFixedSize(24, 23)
-        close_nav.setAccessibleName("Skrij kazalo projekta")
-        close_nav.setToolTip("Skrij kazalo projekta")
+        localize(close_nav, "Skrij kazalo projekta", "setAccessibleName")
+        localize(close_nav, "Skrij kazalo projekta", "setToolTip")
         close_nav.setAutoRaise(True)
         close_nav.clicked.connect(lambda: navigation.setChecked(False))
         nav_layout.addWidget(close_nav)
@@ -1280,7 +1288,7 @@ class MainWindow(QMainWindow):
 
         tree = QTreeWidget()
         tree.setObjectName("projectTree")
-        tree.setHeaderLabels(["Projekt"])
+        tree.setHeaderLabels([tr("Projekt")])
         tree.setHeaderHidden(True)
         tree.setIndentation(14)
         tree.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -1288,7 +1296,7 @@ class MainWindow(QMainWindow):
         tree.itemSelectionChanged.connect(self.on_tree_select)
         left_layout.addWidget(tree, 1)
 
-        control_options = QPushButton("Možnosti kontrole")
+        control_options = localize(QPushButton(""), "Možnosti kontrole")
         control_options.setObjectName("secondaryButton")
         control_options.setEnabled(False)
         left_layout.addWidget(control_options)
@@ -1310,14 +1318,22 @@ class MainWindow(QMainWindow):
         left.setMinimumWidth(158)
         splitter.addWidget(left)
         navigation.toggled.connect(left.setVisible)
+        left.setVisible(self.navigator_visible)
 
-        task_tabs = QTabWidget()
+        def remember_visibility(visible):
+            if not page.compact:
+                self.navigator_visible = visible
+
+        navigation.toggled.connect(remember_visibility)
+        page.compact_changed.connect(lambda compact: navigation.setChecked(not compact and self.navigator_visible))
+
+        task_tabs = WorkspaceTabs()
         task_tabs.setObjectName("taskTabs")
         task_tabs.setTabPosition(QTabWidget.South)
         task_tabs.setTabsClosable(True)
         task_tabs.setMovable(True)
         task_tabs.tabBar().setExpanding(False)
-        task_tabs.tabBar().setElideMode(Qt.ElideNone)
+        task_tabs.tabBar().setElideMode(Qt.ElideRight)
         task_tabs.tabBar().setUsesScrollButtons(True)
         task_tabs.tabCloseRequested.connect(self.on_task_tab_close)
         task_tabs.currentChanged.connect(self.on_task_tab_changed)
@@ -1325,7 +1341,8 @@ class MainWindow(QMainWindow):
         splitter.addWidget(task_tabs)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([218, 930])
+        splitter.setSizes([self.navigator_width, 930])
+        splitter.splitterMoved.connect(lambda position, _: setattr(self, "navigator_width", position))
 
         status = QWidget()
         status.setObjectName("workspaceStatus")
@@ -1340,17 +1357,18 @@ class MainWindow(QMainWindow):
         status_layout.addWidget(title, 1)
         status_layout.addWidget(saved)
         root.addWidget(status)
+        page.short_changed.connect(lambda short: status.setVisible(not short))
         return page, ProjectUi(tree=tree, task_tabs=task_tabs, title=title, save_state=saved)
 
     def show_program_info(self):
         QMessageBox.information(
             self,
-            "About BetonCheck",
-            "BetonCheck\nAuthor: BetonCheck team\nLicense: MIT",
+            tr("O programu BetonCheck"),
+            tr("BetonCheck\nAvtor: ekipa BetonCheck\nLicenca: MIT"),
         )
 
     def show_version_info(self):
-        QMessageBox.information(self, "Version", f"Trenutna različica: {APP_VERSION}")
+        QMessageBox.information(self, tr("Različica programa"), tr("Trenutna različica: {version}", version=APP_VERSION))
 
     def show_diagnostics(self):
         dlg = DiagnosticsDialog(self)
@@ -1359,7 +1377,7 @@ class MainWindow(QMainWindow):
     def toggle_start_tab(self, enabled: bool):
         if enabled:
             if self.workspace_tabs.indexOf(self.start_tab) == -1:
-                self.workspace_tabs.insertTab(0, self.start_tab, "Začetek")
+                localize_tab(self.workspace_tabs, self.start_tab, "Začetek", workspace_icon("home"), position=0)
         else:
             idx = self.workspace_tabs.indexOf(self.start_tab)
             if idx >= 0:
@@ -1388,6 +1406,11 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self._closing_application = True
+        bounds = self.normalGeometry() if self.isMaximized() or self.isMinimized() else self.geometry()
+        if bounds.isValid() and not self._startup_monitor_changed:
+            self.window_layout["bounds"] = list(bounds.getRect())
+        self.window_layout["maximized"] = bool(self.windowState() & Qt.WindowMaximized)
+        self._save_ui_settings()
         event.accept()
 
     def on_workspace_tab_detach_requested(self, index: int, global_pos: QPoint, grab_offset: QPoint):
@@ -1445,6 +1468,7 @@ class MainWindow(QMainWindow):
             detached.deleteLater()
 
         idx = self.workspace_tabs.addTab(widget, title)
+        self.workspace_tabs.setTabIcon(idx, workspace_icon("navigator"))
         self.workspace_tabs.setCurrentIndex(idx)
         self._position_tabbar_buttons()
         self._update_dock_all_visibility()
@@ -1465,6 +1489,7 @@ class MainWindow(QMainWindow):
         entries = list(self.detached_workspace_tabs.items())
         for widget, window in entries:
             idx = self.workspace_tabs.addTab(widget, window._tab_title)
+            self.workspace_tabs.setTabIcon(idx, workspace_icon("navigator"))
             self.workspace_tabs.setCurrentIndex(idx)
             window.deleteLater()
             self.detached_workspace_tabs.pop(widget, None)
@@ -1492,6 +1517,7 @@ class MainWindow(QMainWindow):
         ws.saved_data = deepcopy(project.to_dict())
         self.workspace_projects[tab] = ws
         idx = self.workspace_tabs.addTab(tab, project.name)
+        self.workspace_tabs.setTabIcon(idx, workspace_icon("navigator"))
         self._refresh_workspace_status(ws)
         self.workspace_tabs.setCurrentIndex(idx)
 
@@ -1510,7 +1536,7 @@ class MainWindow(QMainWindow):
             try:
                 root.mkdir(parents=True, exist_ok=True)
             except Exception as ex:
-                QMessageBox.critical(self, "BetonCheck", f"Privzete mape projektov ni mogoče ustvariti ali odpreti.\n{root}\n\n{ex}")
+                QMessageBox.critical(self, "BetonCheck", tr(f"Privzete mape projektov ni mogoče ustvariti ali odpreti.\n{root}\n\n{ex}"))
                 return
 
             project_name = self._next_auto_project_name(root)
@@ -1523,14 +1549,14 @@ class MainWindow(QMainWindow):
 
         project_name, base_path = dlg.get_values()
         if not project_name:
-            QMessageBox.warning(self, "BetonCheck", "Vnesi naziv projekta.")
+            QMessageBox.warning(self, "BetonCheck", tr("Vnesi naziv projekta."))
             return
         if not base_path:
-            QMessageBox.warning(self, "BetonCheck", "Vnesi ali izberi nadrejeno mapo.")
+            QMessageBox.warning(self, "BetonCheck", tr("Vnesi ali izberi nadrejeno mapo."))
             return
 
         if project_name in {".", ".."} or any(char in project_name for char in '<>:"/\\|?*'):
-            QMessageBox.warning(self, "Nov projekt", "Naziv vsebuje znak, ki ga ni mogoče uporabiti v imenu mape.")
+            QMessageBox.warning(self, tr("Nov projekt"), tr("Naziv vsebuje znak, ki ga ni mogoče uporabiti v imenu mape."))
             return
 
         root_path = Path(base_path).expanduser()
@@ -1539,8 +1565,8 @@ class MainWindow(QMainWindow):
         if project_dir.exists() and (project_dir / "project.json").exists():
             overwrite = QMessageBox.question(
                 self,
-                "Projekt že obstaja",
-                f"Na tej lokaciji že obstaja projekt.\n{project_dir}\n\nOdpreš obstoječi projekt?",
+                tr("Projekt že obstaja"),
+                tr(f"Na tej lokaciji že obstaja projekt.\n{project_dir}\n\nOdpreš obstoječi projekt?"),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.Yes,
             )
@@ -1563,13 +1589,13 @@ class MainWindow(QMainWindow):
         try:
             revision = save_project(project_dir, project, expected_revision=None)
         except OSError as exc:
-            QMessageBox.critical(self, "BetonCheck", f"Projekta ni mogoče shraniti.\n{exc}")
+            QMessageBox.critical(self, "BetonCheck", tr(f"Projekta ni mogoče shraniti.\n{exc}"))
             return
         self._push_recent_project(project_dir)
         self.open_project_in_workspace(project_dir, project, revision)
 
     def open_project(self):
-        d = QFileDialog.getExistingDirectory(self, "Odpri mapo projekta")
+        d = QFileDialog.getExistingDirectory(self, tr("Odpri mapo projekta"))
         if not d:
             return
         self._open_project_path(Path(d))
@@ -1586,7 +1612,7 @@ class MainWindow(QMainWindow):
         try:
             project, revision = load_project_snapshot(project_path)
         except Exception as ex:
-            QMessageBox.critical(self, "Error", f"Projekta ni mogoče odpreti. {ex}")
+            QMessageBox.critical(self, "Error", tr(f"Projekta ni mogoče odpreti. {ex}"))
             return
 
         self._push_recent_project(project_path)
@@ -1617,7 +1643,7 @@ class MainWindow(QMainWindow):
             return
         p = Path(raw)
         if not (p / "project.json").is_file():
-            QMessageBox.warning(self, "BetonCheck", f"Projekt trenutno ni dosegljiv.\n{p}")
+            QMessageBox.warning(self, "BetonCheck", tr(f"Projekt trenutno ni dosegljiv.\n{p}"))
             return
         self._open_project_path(p)
 
@@ -1630,7 +1656,7 @@ class MainWindow(QMainWindow):
         name = ws.project.name
         dirty = ws.dirty
         ws.ui.title.setText(name)
-        ws.ui.save_state.setText("Neshranjene spremembe" if dirty else "Shranjeno")
+        ws.ui.save_state.setText(tr("Neshranjene spremembe") if dirty else tr("Shranjeno"))
         ws.ui.save_state.setProperty("dirty", dirty)
         ws.ui.save_state.style().unpolish(ws.ui.save_state)
         ws.ui.save_state.style().polish(ws.ui.save_state)
@@ -1659,7 +1685,7 @@ class MainWindow(QMainWindow):
                     "Zaprite projekt in ga ponovno odprite ali shranite kopijo v drugo mapo."
                 )
         except (OSError, ValueError) as exc:
-            QMessageBox.critical(self, "Shranjevanje ni uspelo", f"Projekta ni bilo mogoče shraniti.\n{exc}")
+            QMessageBox.critical(self, tr("Shranjevanje ni uspelo"), tr(f"Projekta ni bilo mogoče shraniti.\n{exc}"))
             return False
         ws.saved_data = deepcopy(ws.project.to_dict())
         self._refresh_workspace_status(ws)
@@ -1670,12 +1696,12 @@ class MainWindow(QMainWindow):
             return True
         dialog = QMessageBox(parent or self)
         dialog.setIcon(QMessageBox.Warning)
-        dialog.setWindowTitle("Neshranjene spremembe")
+        localize(dialog, "Neshranjene spremembe", "setWindowTitle")
         dialog.setTextFormat(Qt.PlainText)
-        dialog.setText(f'Shranim spremembe v projektu »{ws.project.name}«?')
-        save_button = dialog.addButton("Shrani", QMessageBox.AcceptRole)
-        discard_button = dialog.addButton("Zavrzi spremembe", QMessageBox.DestructiveRole)
-        cancel_button = dialog.addButton("Prekliči", QMessageBox.RejectRole)
+        dialog.setText(tr(f'Shranim spremembe v projektu »{ws.project.name}«?'))
+        save_button = dialog.addButton(tr("Shrani"), QMessageBox.AcceptRole)
+        discard_button = dialog.addButton(tr("Zavrzi spremembe"), QMessageBox.DestructiveRole)
+        cancel_button = dialog.addButton(tr("Prekliči"), QMessageBox.RejectRole)
         dialog.setDefaultButton(save_button)
         dialog.setEscapeButton(cancel_button)
         dialog.exec()
@@ -1691,10 +1717,10 @@ class MainWindow(QMainWindow):
     def _save_workspace_as(self, ws: WorkspaceProject | None, parent=None):
         parent = parent or self
         if not ws:
-            QMessageBox.information(parent, "BetonCheck", "Najprej odpri projekt.")
+            QMessageBox.information(parent, "BetonCheck", tr("Najprej odpri projekt."))
             return
 
-        directory = QFileDialog.getExistingDirectory(parent, "Izberi mapo za kopijo projekta")
+        directory = QFileDialog.getExistingDirectory(parent, tr("Izberi mapo za kopijo projekta"))
         if not directory:
             return
         destination = Path(directory).resolve()
@@ -1702,7 +1728,7 @@ class MainWindow(QMainWindow):
             self._save_workspace(ws)
             return
         if (destination / "project.json").exists():
-            QMessageBox.warning(parent, "BetonCheck", "V izbrani mapi že obstaja projekt. Izberi drugo mapo.")
+            QMessageBox.warning(parent, "BetonCheck", tr("V izbrani mapi že obstaja projekt. Izberi drugo mapo."))
             return
 
         copied = deepcopy(ws.project)
@@ -1713,7 +1739,7 @@ class MainWindow(QMainWindow):
         try:
             revision = save_project(destination, copied, expected_revision=None)
         except (OSError, ValueError) as exc:
-            QMessageBox.critical(parent, "Shranjevanje ni uspelo", str(exc))
+            QMessageBox.critical(parent, tr("Shranjevanje ni uspelo"), str(exc))
             return
         # Keep the existing project and its editors bound to their original model.
         self._push_recent_project(destination)
@@ -1724,7 +1750,7 @@ class MainWindow(QMainWindow):
 
     def _add_workspace_task(self, ws):
         if not ws:
-            QMessageBox.information(self, "BetonCheck", "Najprej odpri ali ustvari projekt.")
+            QMessageBox.information(self, "BetonCheck", tr("Najprej odpri ali ustvari projekt."))
             return
 
         task_def = self._choose_task()
@@ -1767,14 +1793,14 @@ class MainWindow(QMainWindow):
             return
         ws = self._workspace_for_tab(page)
         menu = QMenu(page)
-        menu.addAction("Preimenuj …", lambda: self._rename_control(ws, task))
-        menu.addAction("Kopiraj vhodne podatke", lambda: self._duplicate_control(ws, task))
-        include = menu.addAction("Vključi v poročilo PDF")
+        localize(menu.addAction("", lambda: self._rename_control(ws, task)), "Preimenuj …")
+        localize(menu.addAction("", lambda: self._duplicate_control(ws, task)), "Kopiraj vhodne podatke")
+        include = localize(menu.addAction(""), "Vključi v poročilo PDF")
         include.setCheckable(True)
         include.setChecked(task.include_in_report)
         include.toggled.connect(lambda checked: self._set_control_inclusion(ws, task, checked))
         menu.addSeparator()
-        menu.addAction("Odstrani kontrolo …", lambda: self._remove_control(ws, task))
+        localize(menu.addAction("", lambda: self._remove_control(ws, task)), "Odstrani kontrolo …")
         menu.exec(position)
         menu.deleteLater()
 
@@ -1783,7 +1809,7 @@ class MainWindow(QMainWindow):
             self._rename_control(self._workspace_for_tab(page), task)
 
     def _rename_control(self, ws: WorkspaceProject, task: TaskInstance):
-        title, accepted = QInputDialog.getText(ws.ui.tree, "Preimenuj kontrolo", "Naziv kontrole", text=task.title)
+        title, accepted = QInputDialog.getText(ws.ui.tree, tr("Preimenuj kontrolo"), tr("Naziv kontrole"), text=task.title)
         title = title.strip()
         if not accepted or not title or task.title == title:
             return
@@ -1792,10 +1818,11 @@ class MainWindow(QMainWindow):
         index = ws.task_tab_by_id.get(task.id)
         if index is not None:
             editor = ws.ui.task_tabs.widget(index)
-            ws.ui.task_tabs.setTabText(index, task.title)
-            ws.ui.task_tabs.setTabToolTip(index, task.title)
+            editor._beton_tab_title = task.title
+            ws.ui.task_tabs.setTabText(index, tr(task.title))
+            ws.ui.task_tabs.setTabToolTip(index, tr(task.title))
             if isinstance(editor, (ConcreteCheckWidget, ShearSlabWidget)):
-                editor.title_label.setText(task.title)
+                editor.title_label.setText(tr(task.title))
         self.refresh_tree(ws)
         self._refresh_workspace_status(ws)
 
@@ -1828,11 +1855,11 @@ class MainWindow(QMainWindow):
     def _remove_control(self, ws: WorkspaceProject, task: TaskInstance):
         dialog = QMessageBox(ws.ui.tree)
         dialog.setIcon(QMessageBox.Warning)
-        dialog.setWindowTitle("Odstrani kontrolo")
+        localize(dialog, "Odstrani kontrolo", "setWindowTitle")
         dialog.setTextFormat(Qt.PlainText)
-        dialog.setText(f'Odstranim kontrolo »{task.title}« in vse njene elemente?')
-        remove = dialog.addButton("Odstrani", QMessageBox.DestructiveRole)
-        cancel = dialog.addButton("Prekliči", QMessageBox.RejectRole)
+        dialog.setText(tr(f'Odstranim kontrolo »{task.title}« in vse njene elemente?'))
+        remove = dialog.addButton(tr("Odstrani"), QMessageBox.DestructiveRole)
+        cancel = dialog.addButton(tr("Prekliči"), QMessageBox.RejectRole)
         dialog.setDefaultButton(cancel)
         dialog.setEscapeButton(cancel)
         dialog.exec()
@@ -1854,21 +1881,22 @@ class MainWindow(QMainWindow):
     def _choose_task(self):
         definitions = all_tasks()
         dialog = QDialog(self)
-        dialog.setWindowTitle("Dodaj kontrolo")
-        dialog.resize(690, 555)
+        localize(dialog, "Dodaj kontrolo", "setWindowTitle")
+        size_dialog(dialog, 690, 555)
         layout = QVBoxLayout(dialog)
         filters = QHBoxLayout()
         search = QLineEdit()
-        search.setPlaceholderText("Poišči po vrsti kontrole, npr. strig ali poves")
-        search.setAccessibleName("Iskanje kontrol")
+        localize(search, "Poišči po vrsti kontrole, npr. strig ali poves", "setPlaceholderText")
+        localize(search, "Iskanje kontrol", "setAccessibleName")
         filters.addWidget(search, 1)
         category = QComboBox()
-        category.setAccessibleName("Skupina kontrol")
-        category.addItems(["Vse kontrole", "MSN", "MSU", "Detajliranje", "Vplivi"])
+        localize(category, "Skupina kontrol", "setAccessibleName")
+        for value in (tr("Vse kontrole"), "MSN", "MSU", "Detajliranje", "Vplivi"):
+            category.addItem(tr(value), value)
         filters.addWidget(category)
         layout.addLayout(filters)
         choices = QListWidget()
-        choices.setAccessibleName("Vrste kontrol")
+        localize(choices, "Vrste kontrol", "setAccessibleName")
         layout.addWidget(choices, 1)
         description = QLabel()
         description.setTextFormat(Qt.PlainText)
@@ -1877,14 +1905,14 @@ class MainWindow(QMainWindow):
         layout.addWidget(description)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         add = buttons.button(QDialogButtonBox.Ok)
-        add.setText("Dodaj kontrolo")
-        buttons.button(QDialogButtonBox.Cancel).setText("Prekliči")
+        add.setText(tr("Dodaj kontrolo"))
+        buttons.button(QDialogButtonBox.Cancel).setText(tr("Prekliči"))
         layout.addWidget(buttons)
 
         def update_description(current):
             add.setEnabled(current is not None)
             definition = definitions[current.data(Qt.UserRole)] if current is not None else None
-            description.setText(definition.meta.description if definition else "Ni zadetkov.")
+            description.setText(tr(definition.meta.description) if definition else tr("Ni zadetkov."))
 
         def group(definition):
             name = definition.meta.name
@@ -1904,12 +1932,13 @@ class MainWindow(QMainWindow):
             previous_row = 0
             for definition in definitions.values():
                 current_group = group(definition)
-                if category.currentIndex() and current_group != category.currentText():
+                if category.currentIndex() and current_group != category.currentData():
                     continue
                 meta = definition.meta
-                terms = search_text(f"{meta.name} {meta.description} {current_group}")
+                terms = search_text(f"{meta.name} {tr(meta.name)} {meta.description} {tr(meta.description)} "
+                                    f"{current_group} {tr(current_group)}")
                 if all(word in terms for word in words):
-                    item = QListWidgetItem(meta.name)
+                    item = QListWidgetItem(task_icon(meta.id), tr(meta.name))
                     item.setData(Qt.UserRole, meta.id)
                     if meta.id == previous_id:
                         previous_row = choices.count()
@@ -1945,37 +1974,37 @@ class MainWindow(QMainWindow):
         tree.clear()
         tree.setHeaderLabel(ws.project.name)
 
-        system = QTreeWidgetItem(["Projekt"])
+        system = QTreeWidgetItem([tr("Projekt")])
         system.setData(0, Qt.UserRole, ("group", "system"))
         system.setIcon(0, workspace_icon("navigator"))
         self._mark_navigation_group(system)
         tree.addTopLevelItem(system)
 
-        for title, item_id in (("Podatki o projektu", "project_info"), ("Urejevalnik poročila", "report_editor")):
+        for title, item_id in ((tr("Podatki o projektu"), "project_info"), (tr("Urejevalnik poročila"), "report_editor")):
             child = QTreeWidgetItem([title])
             child.setData(0, Qt.UserRole, ("fixed", item_id))
             child.setIcon(0, workspace_icon("paper"))
             system.addChild(child)
 
-        checks = QTreeWidgetItem(["Kontrole"])
+        checks = QTreeWidgetItem([tr("Kontrole")])
         checks.setData(0, Qt.UserRole, ("group", "checks"))
         checks.setIcon(0, workspace_icon("detail"))
         self._mark_navigation_group(checks)
         tree.addTopLevelItem(checks)
 
         for ti in ws.project.tasks:
-            t_item = QTreeWidgetItem([ti.title])
+            t_item = QTreeWidgetItem([tr(ti.title)])
             t_item.setData(0, Qt.UserRole, ("task", ti.id))
-            t_item.setToolTip(0, ti.title)
-            t_item.setIcon(0, workspace_icon("grid"))
+            t_item.setToolTip(0, tr(ti.title))
+            t_item.setIcon(0, task_icon(ti.definition_id))
             checks.addChild(t_item)
 
-        results = QTreeWidgetItem(["Rezultati"])
+        results = QTreeWidgetItem([tr("Rezultati")])
         results.setData(0, Qt.UserRole, ("group", "results"))
         results.setIcon(0, workspace_icon("chart"))
         self._mark_navigation_group(results)
         tree.addTopLevelItem(results)
-        overview = QTreeWidgetItem(["Pregled kontrol"])
+        overview = QTreeWidgetItem([tr("Pregled kontrol")])
         overview.setData(0, Qt.UserRole, ("fixed", "results_overview"))
         overview.setIcon(0, workspace_icon("grid"))
         results.addChild(overview)
@@ -2031,29 +2060,31 @@ class MainWindow(QMainWindow):
             w = ProjectInfoWidget(ws.project, ws.project_dir)
             w.save_requested.connect(lambda path, metadata: self._apply_project_info(ws, path, metadata))
             w.metadata_edited.connect(lambda metadata: self._update_metadata(ws, metadata))
-            tab_title = "Podatki o projektu"
+            tab_title, icon = "Podatki o projektu", "navigator"
         elif fixed_id == "results_overview":
             w = ResultsOverview(ws.project)
             w.open_element.connect(lambda task_id, element_id: self.open_result(task_id, element_id, ws))
             w.export_requested.connect(lambda: self.export_workspace_report(ws))
             w.calculate_requested.connect(lambda element_ids: self._calculate_pending(ws, w, element_ids))
-            tab_title = "Pregled kontrol"
+            tab_title, icon = "Pregled kontrol", "chart"
         elif fixed_id == "report_editor":
             from betoncheck.gui.report_editor import ReportEditor
 
             w = ReportEditor(ws.project, lambda: ws.project_dir,
                              lambda: (self.include_report_sketches, self.detailed_pdf_report),
-                             set_inclusion=lambda task, checked: self._set_control_inclusion(ws, task, checked))
+                             set_inclusion=lambda task, checked: self._set_control_inclusion(ws, task, checked),
+                             pane_widths=self.report_pane_widths)
+            w.pane_widths_changed.connect(lambda left, right: setattr(self, "report_pane_widths", (left, right)))
             w.changed.connect(lambda: self._refresh_workspace_status(ws))
             w.export_requested.connect(lambda: self.export_workspace_report(ws))
-            tab_title = "Urejevalnik poročila"
+            tab_title, icon = "Urejevalnik poročila", "paper"
         else:
             w = QWidget()
             lay = QVBoxLayout(w)
             lay.addWidget(QLabel(f"Page '{fixed_id}' is not implemented yet."))
-            tab_title = fixed_id.replace("_", " ").title()
+            tab_title, icon = fixed_id.replace("_", " ").title(), "section"
 
-        idx = ws.ui.task_tabs.addTab(w, tab_title)
+        idx = localize_tab(ws.ui.task_tabs, w, tab_title, workspace_icon(icon))
         ws.ui.task_tabs.widget(idx).setProperty("fixed_id", fixed_id)
         ws.fixed_tab_by_id[fixed_id] = idx
         ws.ui.task_tabs.setCurrentIndex(idx)
@@ -2082,9 +2113,9 @@ class MainWindow(QMainWindow):
 
         completed = dialog.processed - len(dialog.errors)
         remaining = len(pending) - dialog.processed
-        summary = f"Izračunanih: {completed}\nZ napako: {len(dialog.errors)}\nPreostalih: {remaining}"
+        summary = tr(f"Izračunanih: {completed}\nZ napako: {len(dialog.errors)}\nPreostalih: {remaining}")
         result = QMessageBox(overview)
-        result.setWindowTitle("Rezultat skupinskega izračuna")
+        localize(result, "Rezultat skupinskega izračuna", "setWindowTitle")
         result.setIcon(QMessageBox.Warning if dialog.errors else QMessageBox.Information)
         result.setTextFormat(Qt.PlainText)
         result.setText(summary)
@@ -2127,8 +2158,9 @@ class MainWindow(QMainWindow):
 
         if isinstance(w, (ConcreteCheckWidget, ShearSlabWidget)):
             w.changed.connect(lambda: self._refresh_workspace_status(ws))
-        idx = ws.ui.task_tabs.addTab(w, ti.title)
-        ws.ui.task_tabs.setTabToolTip(idx, ti.title)
+            w.drawing_workspace.inspector_width = self.inspector_width
+            w.drawing_workspace.inspector_width_changed.connect(lambda width: setattr(self, "inspector_width", width))
+        idx = localize_tab(ws.ui.task_tabs, w, ti.title, task_icon(ti.definition_id))
         ws.ui.task_tabs.widget(idx).setProperty("task_id", task_instance_id)
         ws.task_tab_by_id[task_instance_id] = idx
         ws.ui.task_tabs.setCurrentIndex(idx)
@@ -2224,10 +2256,10 @@ class MainWindow(QMainWindow):
 
     def _apply_project_info(self, ws: WorkspaceProject, path_raw: str, metadata: dict[str, str]):
         if not metadata["name"]:
-            QMessageBox.warning(self, "Podatki o projektu", "Vnesi naziv projekta.")
+            QMessageBox.warning(self, tr("Podatki o projektu"), tr("Vnesi naziv projekta."))
             return
         if not path_raw:
-            QMessageBox.warning(self, "Podatki o projektu", "Izberi mapo projekta.")
+            QMessageBox.warning(self, tr("Podatki o projektu"), tr("Izberi mapo projekta."))
             return
 
         old_dir = ws.project_dir
@@ -2236,15 +2268,15 @@ class MainWindow(QMainWindow):
             old_resolved = old_dir.resolve()
             new_resolved = new_dir.resolve(strict=False)
         except Exception as ex:
-            QMessageBox.critical(self, "Podatki o projektu", f"Pot do mape ni veljavna.\n\n{ex}")
+            QMessageBox.critical(self, tr("Podatki o projektu"), tr(f"Pot do mape ni veljavna.\n\n{ex}"))
             return
 
         if old_resolved != new_resolved:
             if new_dir.exists() or new_resolved.is_relative_to(old_resolved):
                 QMessageBox.warning(
                     self,
-                    "Podatki o projektu",
-                    f"Ciljna mapa že obstaja ali je znotraj trenutne mape.\n{new_dir}\n\nIzberi pot do nove mape.",
+                    tr("Podatki o projektu"),
+                    tr("Ciljna mapa že obstaja ali je znotraj trenutne mape.\n{path}\n\nIzberi pot do nove mape.", path=new_dir),
                 )
                 return
             logo = metadata["company_logo_path"]
@@ -2264,8 +2296,8 @@ class MainWindow(QMainWindow):
             except Exception as ex:
                 QMessageBox.critical(
                     self,
-                    "Podatki o projektu",
-                    f"Mape projekta ni mogoče premakniti.\n{old_dir}\n→ {new_dir}\n\n{ex}",
+                    tr("Podatki o projektu"),
+                    tr("Mape projekta ni mogoče premakniti.\n{old}\n→ {new}\n\n{error}", old=old_dir, new=new_dir, error=ex),
                 )
                 return
             ws.project_dir = new_resolved
@@ -2283,7 +2315,7 @@ class MainWindow(QMainWindow):
     def export_report(self):
         ws = self._current_workspace()
         if not ws:
-            QMessageBox.information(self, "BetonCheck", "Najprej odpri projekt.")
+            QMessageBox.information(self, "BetonCheck", tr("Najprej odpri projekt."))
             return
 
         self.export_workspace_report(ws)
@@ -2293,7 +2325,7 @@ class MainWindow(QMainWindow):
             return
         report_parts = ["Porocilo-BetonCheck", export_label(ws.project.reference), export_label(ws.project.revision, 40)]
         filename = "-".join(filter(None, report_parts)) + ".pdf"
-        out = choose_export_path(ws.ui.tree, "Shrani PDF-poročilo", str(ws.project_dir / filename),
+        out = choose_export_path(ws.ui.tree, tr("Shrani PDF-poročilo"), str(ws.project_dir / filename),
                                  ".pdf", "PDF (*.pdf)")
         if out is None:
             return
@@ -2304,14 +2336,14 @@ class MainWindow(QMainWindow):
             report_project = prepare_report(ws.project.to_dict(), ws.project_dir,
                                             sketches=self.include_report_sketches, detailed=self.detailed_pdf_report)
             build_project_report_pdf(out, report_project, include_sketches=report_project["report_sketches"])
-            QMessageBox.information(self, "BetonCheck", "PDF-poročilo je shranjeno.")
+            QMessageBox.information(self, "BetonCheck", tr("PDF-poročilo je shranjeno."))
         except PermissionError:
             QMessageBox.critical(
-                self, "Izvoz PDF-ja",
-                "PDF-ja ni mogoče zapisati. Zaprite datoteko, če je odprta, ali izberite drugo ime oziroma mapo.",
+                self, tr("Izvoz PDF-ja"),
+                tr("PDF-ja ni mogoče zapisati. Zaprite datoteko, če je odprta, ali izberite drugo ime oziroma mapo."),
             )
         except Exception as ex:
-            QMessageBox.critical(self, "Izvoz PDF-ja", f"Izvoz PDF-ja ni uspel.\n{ex}")
+            QMessageBox.critical(self, tr("Izvoz PDF-ja"), tr(f"Izvoz PDF-ja ni uspel.\n{ex}"))
 
 
 

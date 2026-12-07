@@ -1,0 +1,195 @@
+{
+  "version": "0.1.0",
+  "id": "63c66e50c0614d54ae86e1bd637e864e",
+  "name": "l",
+  "created_at": "2026-12-07T09:52:50",
+  "modified_at": "2026-12-07T09:52:50",
+  "author": "",
+  "company_logo_path": "",
+  "reference": "",
+  "revision": "",
+  "client": "",
+  "report_notes": "",
+  "report_configuration": {},
+  "tasks": [
+    {
+      "id": "789e2756ac2f4dc5bac4302f1aa37df3",
+      "definition_id": "ec0_combinations",
+      "title": "EN 1990 · Ovojnice kombinacij MSN in MSU",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "629b5d94e83e45588252d1f2c1318338",
+          "name": "Element 1",
+          "inputs": {
+            "unit": 1,
+            "method": 1,
+            "G1": 100,
+            "G2": 0,
+            "Q1": 40,
+            "p0_1": 0.7,
+            "p1_1": 0.5,
+            "p2_1": 0.3,
+            "Q2": 20,
+            "p0_2": 0.7,
+            "p1_2": 0.5,
+            "p2_2": 0.3,
+            "Q3": 0,
+            "p0_3": 0.7,
+            "p1_3": 0.5,
+            "p2_3": 0.3,
+            "g_sup": 1.35,
+            "g_inf": 1,
+            "g_q": 1.5,
+            "xi": 0.85
+          },
+          "chosen_reinf": {},
+          "results": {},
+          "status": "NEIZVEDENO"
+        }
+      ]
+    },
+    {
+      "id": "c3635a3e5f5446f78f720a5c251cbdb9",
+      "definition_id": "uls_reinforcement",
+      "title": "MSN · Potrebna armatura in razporeditev palic",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "4810bbeb85004c2cbac3e18625c450b6",
+          "name": "Element 1",
+          "inputs": {
+            "b": 300,
+            "h": 600,
+            "M": 258.07,
+            "N": 0,
+            "phi": 16,
+            "n1": 6,
+            "n2": 0,
+            "gap2": 21,
+            "cover": 30,
+            "link": 10,
+            "dg": 16,
+            "fctm": 3.2,
+            "fck": 35,
+            "gamma_c": 1.5,
+            "alpha_cc": 1,
+            "fyk": 500,
+            "gamma_s": 1.15
+          },
+          "chosen_reinf": {},
+          "results": {},
+          "status": "NEIZVEDENO"
+        }
+      ]
+    },
+    {
+      "id": "83153106b92e4dd6b391e4221c65ceac",
+      "definition_id": "uls_shear_detail",
+      "title": "MSN · Strig nosilca – stremena in razmiki",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "a42677f60121421ebab4c1bda8db0a80",
+          "name": "Element 1",
+          "inputs": {
+            "b": 300,
+            "h": 400,
+            "d": 360,
+            "V": 100,
+            "N": 10,
+            "as_long": 339.292,
+            "cot_theta": 1,
+            "alpha": 90,
+            "phi": 8,
+            "legs": 2,
+            "s": 100,
+            "st": 220,
+            "fck": 30,
+            "gamma_c": 1.5,
+            "alpha_cc": 1,
+            "fyk": 500,
+            "gamma_s": 1.15
+          },
+          "chosen_reinf": {},
+          "results": {},
+          "status": "NEIZVEDENO"
+        }
+      ]
+    },
+    {
+      "id": "5138250c48e0440a8d5d102343412830",
+      "definition_id": "sls_rect",
+      "title": "MSU · Pravokotni prerez – napetosti in razpoke",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "824debc9979b42e8a9292e720b7f4abe",
+          "name": "Element 1",
+          "inputs": {
+            "N": 0,
+            "M": 160,
+            "b": 300,
+            "h": 600,
+            "a": 48,
+            "at": 48,
+            "n": 4,
+            "diameter": 20,
+            "nt": 2,
+            "diameter_top": 16,
+            "side_axis": 38,
+            "ec": 33000,
+            "es": 200000,
+            "fct": 2.9,
+            "fck": 30,
+            "fyk": 500,
+            "kc": 0.45,
+            "ks": 0.8,
+            "kt": 0.4,
+            "wmax": 0.3,
+            "prior": 0
+          },
+          "chosen_reinf": {},
+          "results": {},
+          "status": "NEIZVEDENO"
+        }
+      ]
+    },
+    {
+      "id": "08e948dbab0c4f5caa021753fc2e8590",
+      "definition_id": "sls_deflection",
+      "title": "MSU · Račun povesov in pomikov",
+      "include_in_report": true,
+      "elements": [
+        {
+          "id": "1f98f15475974a7ab710c7b0a8cc01a6",
+          "name": "Element 1",
+          "inputs": {
+            "span": 6.4,
+            "q": 32.06,
+            "MA": 0,
+            "MB": 0,
+            "b": 300,
+            "h": 600,
+            "a": 48,
+            "at": 48,
+            "n": 4,
+            "diameter": 20,
+            "nt": 2,
+            "diameter_top": 16,
+            "ec": 33000,
+            "es": 200000,
+            "fct": 2.9,
+            "creep": 2.1,
+            "shrinkage": 0.429,
+            "beta": 0.5,
+            "limit_divisor": 300
+          },
+          "chosen_reinf": {},
+          "results": {},
+          "status": "NEIZVEDENO"
+        }
+      ]
+    }
+  ]
+}

@@ -5,6 +5,8 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QProgressBar, QVBoxLayout
 
+from betoncheck.gui.ui_language import localize
+from betoncheck.localization import tr
 from betoncheck.core.calculation import calculate_element
 from betoncheck.core.models import Element, TaskInstance
 from betoncheck.tasks.registry import get as get_task
@@ -13,7 +15,7 @@ from betoncheck.tasks.registry import get as get_task
 class BatchCalculationDialog(QDialog):
     def __init__(self, pending: list[tuple[TaskInstance, Element]], parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Izračun neizvedenih elementov")
+        localize(self, "Izračun neizvedenih elementov", "setWindowTitle")
         self.setMinimumWidth(420)
         self.pending = pending
         self.processed = 0
@@ -21,7 +23,7 @@ class BatchCalculationDialog(QDialog):
         self.errors: list[str] = []
 
         layout = QVBoxLayout(self)
-        self.label = QLabel("Priprava izračunov.")
+        self.label = localize(QLabel(""), "Priprava izračunov.")
         self.label.setTextFormat(Qt.PlainText)
         self.label.setWordWrap(True)
         layout.addWidget(self.label)
@@ -32,7 +34,7 @@ class BatchCalculationDialog(QDialog):
         layout.addWidget(self.progress)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Cancel).setText("Prekliči")
+        buttons.button(QDialogButtonBox.Cancel).setText(tr("Prekliči"))
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.timer = QTimer(self)
@@ -49,11 +51,11 @@ class BatchCalculationDialog(QDialog):
             self.accept()
             return
         task, element = self.pending[self.processed]
-        self.label.setText(f"{task.title} · {element.name}")
+        self.label.setText(f"{tr(task.title)} · {element.name}")
         try:
             calculate_element(get_task(task.definition_id), element)
         except (ValueError, KeyError, ArithmeticError, TypeError) as error:
-            self.errors.append(f"{task.title} · {element.name}\n{error}")
+            self.errors.append(f"{tr(task.title)} · {element.name}\n{tr(str(error))}")
         else:
             self.completed_task_ids.add(task.id)
 

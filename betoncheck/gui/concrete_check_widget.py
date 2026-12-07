@@ -32,6 +32,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from betoncheck.gui.ui_language import localize, localize_item, localize_row, localize_tab
+from betoncheck.localization import tr
 from betoncheck.core.calculation import calculate_element
 from betoncheck.core.models import Element, TaskInstance
 from betoncheck.gui.calculation_worker import CalculationWorker
@@ -39,6 +41,7 @@ from betoncheck.gui.drawing_workspace import DrawingWorkspace
 from betoncheck.gui.element_visualization import ElementVisualization
 from betoncheck.gui.input_history import InputEdit
 from betoncheck.gui.workspace_icons import workspace_icon
+from betoncheck.gui.window_layout import size_dialog
 from betoncheck.tasks.concrete_checks import (
     CHECK_SCOPE,
     NO_RESULT,
@@ -83,67 +86,80 @@ class ConcreteCheckWidget(QWidget):
         command_layout = QVBoxLayout(command_bar)
         command_layout.setContentsMargins(10, 7, 10, 7)
         command_layout.setSpacing(5)
-        heading = QHBoxLayout()
-        self.title_label = QLabel(task.title)
+        self.command_heading = QWidget()
+        heading = QHBoxLayout(self.command_heading)
+        heading.setContentsMargins(0, 0, 0, 0)
+        self.heading_layout = heading
+        self.title_label = localize(QLabel(), lambda: tr(self.task.title))
         self.title_label.setObjectName("pageTitle")
         self.title_label.setTextFormat(Qt.PlainText)
         self.title_label.setWordWrap(True)
         heading.addWidget(self.title_label, 1)
-        self.run_button = QPushButton("Izračunaj")
+        self.run_button = localize(QPushButton(""), "Izračunaj")
         self.run_button.setObjectName("primaryButton")
         self.run_button.clicked.connect(self.request_calculation)
-        self.run_button.setToolTip("Izračunaj kontrolo (Ctrl+Enter)")
+        localize(self.run_button, "Izračunaj kontrolo (Ctrl+Enter)", "setToolTip")
         heading.addWidget(self.run_button, 0, Qt.AlignVCenter)
-        command_layout.addLayout(heading)
+        command_layout.addWidget(self.command_heading)
         for key in ("Ctrl+Return", "Ctrl+Enter"):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.setContext(Qt.WidgetWithChildrenShortcut)
             shortcut.activated.connect(self.request_calculation)
-        self.auto_calc = QPushButton("Samodejni izračun")
+        self.auto_calc = localize(QPushButton(""), "Samodejni izračun")
         self.auto_calc.setCheckable(True)
-        self.auto_calc.setToolTip("Ponovi kontrolo po končanem urejanju vhodnih podatkov")
+        localize(self.auto_calc, "Ponovi kontrolo po končanem urejanju vhodnih podatkov", "setToolTip")
         self.auto_calc.toggled.connect(self.toggle_auto_calculation)
         heading.addWidget(self.auto_calc)
 
         controls = QHBoxLayout()
+        self.element_controls = controls
+        self.short_header = False
         controls.setSpacing(6)
         element_title = QLabel("Element")
         controls.addWidget(element_title)
         self.elements = QComboBox()
-        self.elements.setAccessibleName("Izbrani element")
+        localize(self.elements, "Izbrani element", "setAccessibleName")
         self.elements.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.elements.setMinimumContentsLength(12)
         controls.addWidget(self.elements, 1)
         element_title.setBuddy(self.elements)
 
-        add = QPushButton("Nov")
+        add = localize(QPushButton(""), "Nov")
         add.setIcon(workspace_icon("add"))
-        add.setToolTip("Nov element")
+        localize(add, "Nov element", "setToolTip")
         add.clicked.connect(self.add_element)
         controls.addWidget(add)
-        options = QPushButton("Možnosti")
-        options.setToolTip("Možnosti izbranega elementa")
+        options = localize(QPushButton(""), "Možnosti")
+        localize(options, "Možnosti izbranega elementa", "setToolTip")
         menu = QMenu(options)
-        for action, shortcuts in (
-            (self.history.createUndoAction(self, "Razveljavi"), ["Ctrl+Z"]),
-            (self.history.createRedoAction(self, "Uveljavi znova"), ["Ctrl+Y", "Ctrl+Shift+Z"]),
+        self.auto_action = localize(menu.addAction(""), "Samodejni izračun")
+        self.auto_action.setCheckable(True)
+        self.auto_action.setVisible(False)
+        self.auto_action.toggled.connect(self.auto_calc.setChecked)
+        self.auto_calc.toggled.connect(self.auto_action.setChecked)
+        for label, shortcuts, command, availability in (
+            ("Razveljavi", ["Ctrl+Z"], self.history.undo, self.history.canUndoChanged),
+            ("Uveljavi znova", ["Ctrl+Y", "Ctrl+Shift+Z"], self.history.redo, self.history.canRedoChanged),
         ):
+            action = localize(menu.addAction("", command), label)
+            action.setEnabled(False)
+            availability.connect(action.setEnabled)
             action.setShortcuts([QKeySequence(key) for key in shortcuts])
             action.setShortcutContext(Qt.WidgetWithChildrenShortcut)
             self.addAction(action)
-            menu.addAction(action)
         menu.addSeparator()
-        paste = menu.addAction("Prilepi parametre iz Excela …", self.paste_parameters)
+        paste = localize(menu.addAction("", self.paste_parameters), "Prilepi parametre iz Excela …")
         paste.setShortcut(QKeySequence("Ctrl+Shift+V"))
         paste.setShortcutContext(Qt.WidgetWithChildrenShortcut)
         self.addAction(paste)
         menu.addSeparator()
-        self.duplicate = menu.addAction("Podvoji vhodne podatke", self.duplicate_element)
+        self.duplicate = localize(menu.addAction("", self.duplicate_element), "Podvoji vhodne podatke")
         if definition.examples:
-            examples = menu.addMenu("Referenčni primeri")
+            examples = localize(menu.addMenu(""), "Referenčni primeri", "setTitle")
             for name, inputs in definition.examples:
-                examples.addAction(name, lambda checked=False, label=name, data=inputs: self.add_example(label, data))
-        self.remove = menu.addAction("Odstrani element …", self.remove_element)
+                action = examples.addAction("", lambda checked=False, label=name, data=inputs: self.add_example(label, data))
+                localize(action, name)
+        self.remove = localize(menu.addAction("", self.remove_element), "Odstrani element …")
         options.setMenu(menu)
         controls.addWidget(options)
 
@@ -156,7 +172,7 @@ class ConcreteCheckWidget(QWidget):
         command_layout.addLayout(controls)
         layout.addWidget(command_bar)
 
-        self.report_checkbox = QCheckBox("Vključi v poročilo PDF")
+        self.report_checkbox = localize(QCheckBox(""), "Vključi v poročilo PDF")
         self.report_checkbox.setChecked(task.include_in_report)
         self.report_checkbox.toggled.connect(self.set_report_inclusion)
         self.sections = QTabWidget()
@@ -168,7 +184,7 @@ class ConcreteCheckWidget(QWidget):
         content = QVBoxLayout(document)
         content.setContentsMargins(14, 12, 14, 12)
         self.scroll.setWidget(document)
-        self.sections.addTab(self.scroll, "Vhodni podatki")
+        localize_tab(self.sections, self.scroll, "Vhodni podatki", workspace_icon("detail"))
 
         self.form_section = QWidget()
         forms_layout = QVBoxLayout(self.form_section)
@@ -181,7 +197,7 @@ class ConcreteCheckWidget(QWidget):
         self.name = QLineEdit()
         self.name.setMaxLength(100)
         self.name.textEdited.connect(self.rename_element)
-        form.addRow("Oznaka elementa", self.name)
+        localize_row(form, "Oznaka elementa", self.name)
         forms_layout.addLayout(form)
         self.fields: dict[str, QLineEdit | QComboBox] = {}
         self.invalid_field = None
@@ -193,7 +209,7 @@ class ConcreteCheckWidget(QWidget):
         for title in order:
             if title not in grouped:
                 continue
-            group_heading = QLabel(title)
+            group_heading = localize(QLabel(), title)
             group_heading.setObjectName("fieldGroupHeading")
             form.addRow(group_heading)
             for field in grouped[title]:
@@ -207,22 +223,23 @@ class ConcreteCheckWidget(QWidget):
         result_layout = QVBoxLayout(result_form)
         result_layout.setContentsMargins(14, 12, 14, 12)
         self.result_page.setWidget(result_form)
-        self.sections.addTab(self.result_page, "Rezultat")
+        localize_tab(self.sections, self.result_page, "Rezultat", workspace_icon("chart"))
         actions = QHBoxLayout()
-        self.trace_button = QPushButton("Postopek")
+        self.trace_button = localize(QPushButton(""), "Postopek")
         self.trace_button.clicked.connect(self.show_trace)
         actions.addWidget(self.trace_button)
-        self.interaction_button = QPushButton("Diagram N–M")
+        self.interaction_button = localize(QPushButton(), "Diagram N–M")
+        self.interaction_button.setIcon(workspace_icon("interaction"))
         self.interaction_button.clicked.connect(self.show_interaction)
         actions.addWidget(self.interaction_button)
-        self.span_charts_button = QPushButton("Diagrami razpona")
+        self.span_charts_button = localize(QPushButton(""), "Diagrami razpona")
         self.span_charts_button.clicked.connect(self.show_span_charts)
         actions.addWidget(self.span_charts_button)
-        self.stress_chart_button = QPushButton("Diagram napetosti")
+        self.stress_chart_button = localize(QPushButton(""), "Diagram napetosti")
         self.stress_chart_button.clicked.connect(self.show_section_stress)
         actions.addWidget(self.stress_chart_button)
-        self.copy_button = QPushButton("Kopiraj")
-        self.copy_button.setToolTip("Kopiraj povzetek in rezultate kontrole")
+        self.copy_button = localize(QPushButton(""), "Kopiraj")
+        localize(self.copy_button, "Kopiraj povzetek in rezultate kontrole", "setToolTip")
         self.copy_button.clicked.connect(self.copy_result)
         actions.addWidget(self.copy_button)
         actions.addStretch()
@@ -234,8 +251,9 @@ class ConcreteCheckWidget(QWidget):
         result_layout.addWidget(self.details)
         self.results = QTableWidget(0, 5)
         self.results.setObjectName("calculationResults")
-        self.results.setHorizontalHeaderLabels(["Kontrola", "Zahteva", "Meja", "Izk.", "Status"])
-        self.results.horizontalHeaderItem(3).setToolTip("Izkoriščenost")
+        localize(self.results, lambda: [tr(label) for label in ("Kontrola", "Zahteva", "Meja", "Izk.", "Status")],
+                 "setHorizontalHeaderLabels")
+        localize(self.results.horizontalHeaderItem(3), "Izkoriščenost", "setToolTip")
         self.results.setWordWrap(True)
         self.results.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.results.setSelectionMode(QAbstractItemView.NoSelection)
@@ -260,7 +278,7 @@ class ConcreteCheckWidget(QWidget):
         basis_layout.setContentsMargins(14, 12, 14, 12)
         for text in (definition.basis, definition.meta.description, definition.sources, CHECK_SCOPE):
             if text:
-                label = QLabel(text)
+                label = localize(QLabel(), text)
                 label.setTextFormat(Qt.PlainText)
                 label.setWordWrap(True)
                 label.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -270,7 +288,7 @@ class ConcreteCheckWidget(QWidget):
         basis_scroll = QScrollArea()
         basis_scroll.setWidgetResizable(True)
         basis_scroll.setWidget(basis_page)
-        self.sections.addTab(basis_scroll, "Podlaga")
+        localize_tab(self.sections, basis_scroll, "Podlaga", workspace_icon("paper"))
         self.drawing_workspace = DrawingWorkspace(self.sections, self.visualization, self)
         layout.addWidget(self.drawing_workspace, 1)
 
@@ -279,38 +297,54 @@ class ConcreteCheckWidget(QWidget):
         self.elements.currentIndexChanged.connect(self.load_element)
         self.load_element(self.elements.currentIndex())
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        short = event.size().height() < 285
+        if short == self.short_header:
+            return
+        self.short_header = short
+        if short:
+            self.element_controls.addWidget(self.run_button)
+        else:
+            self.heading_layout.insertWidget(1, self.run_button, 0, Qt.AlignVCenter)
+        self.auto_action.setVisible(short)
+        self.command_heading.setVisible(not short)
+
     def add_field(self, form: QFormLayout, field):
         if field.choices:
             edit = QComboBox()
             edit.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             edit.setMinimumContentsLength(10)
-            edit.setPlaceholderText("Izberite možnost")
-            edit.addItems(field.choices)
+            localize(edit, "Izberite možnost", "setPlaceholderText")
+            for choice in field.choices:
+                localize_item(edit, choice)
             edit.activated.connect(lambda index, key=field.key: self.edit_input(key, index + 1))
         else:
             edit = QLineEdit()
             edit.setMaxLength(128)
             edit.setAlignment(Qt.AlignRight)
             if field.optional or field.default is None:
-                edit.setPlaceholderText("Neobvezno")
-            edit.setToolTip(f"Dovoljeni razpon {field.minimum:g}–{field.maximum:g} {field.unit}".rstrip()
-                            + "\nVnesete lahko tudi izraz, denimo 2 × 15 cm za dolžino.")
+                localize(edit, "Neobvezno", "setPlaceholderText")
+            def tooltip():
+                bounds = tr("Dovoljeni razpon {minimum}–{maximum}", minimum=f"{field.minimum:g}", maximum=f"{field.maximum:g}")
+                return f"{bounds} {tr(field.unit)}".rstrip() + tr("\nVnesete lahko tudi izraz, denimo 2 × 15 cm za dolžino.")
+            localize(edit, tooltip, "setToolTip")
             edit.textEdited.connect(lambda value, key=field.key: self.edit_input(key, value, self.edit_session))
             edit.editingFinished.connect(self.end_edit_session)
             edit.returnPressed.connect(self.request_calculation)
         edit.setObjectName(field.key)
         self.fields[field.key] = edit
-        text = f"{field.label} [{field.unit}]" if field.unit else field.label
-        label = QLabel(text)
+        label = localize(QLabel(), lambda: f"{tr(field.label)} [{tr(field.unit)}]" if field.unit else tr(field.label))
         label.setTextFormat(Qt.PlainText)
         label.setWordWrap(True)
-        label.setFixedWidth(196)
+        label.setMinimumWidth(140)
+        label.setMaximumWidth(185)
         label.setBuddy(edit)
         form.addRow(label, edit)
 
     @staticmethod
     def element_label(element: Element) -> str:
-        return f"{element.name} · {element.status}"
+        return f"{element.name} · {tr(element.status)}"
 
     def current_element(self) -> Element | None:
         row = self.elements.currentIndex()
@@ -363,7 +397,7 @@ class ConcreteCheckWidget(QWidget):
         if element is None:
             return
         answer = QMessageBox.question(
-            self, "Odstrani element", f"Odstranim element {element.name} iz te kontrole?",
+            self, tr("Odstrani element"), tr(f"Odstranim element {element.name} iz te kontrole?"),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
         )
         if answer == QMessageBox.Yes:
@@ -408,7 +442,7 @@ class ConcreteCheckWidget(QWidget):
     def edit_input(self, key, value, session=None):
         element = self.current_element()
         if element is not None and element.inputs.get(key) != value:
-            self.history.push(InputEdit(element, key, value, f"vnos {self.field_specs[key].label}",
+            self.history.push(InputEdit(element, key, value, tr("vnos {field}", field=tr(self.field_specs[key].label)),
                                         self.input_changed, session))
 
     def edit_from_drawing(self, key: str, raw: str):
@@ -426,9 +460,9 @@ class ConcreteCheckWidget(QWidget):
             return
         keys = ", ".join(self.field_specs)
         text, accepted = QInputDialog.getMultiLineText(
-            self, "Prilepi parametre iz Excela",
-            "Kopirajte dva stolpca. Prvi naj vsebuje oznako parametra, drugi vrednost.\n"
-            f"Oznake za izbrano kontrolo: {keys}",
+            self, tr("Prilepi parametre iz Excela"),
+            tr("Kopirajte dva stolpca. Prvi naj vsebuje oznako parametra, drugi vrednost.\n"
+            f"Oznake za izbrano kontrolo: {keys}"),
             QApplication.clipboard().text()[:12_000],
         )
         if not accepted:
@@ -436,7 +470,7 @@ class ConcreteCheckWidget(QWidget):
         try:
             self.apply_parameter_table(text)
         except ValueError as exc:
-            QMessageBox.warning(self, "Prilepi parametre", str(exc))
+            QMessageBox.warning(self, tr("Prilepi parametre"), tr(str(exc)))
 
     def apply_parameter_table(self, text: str):
         element = self.current_element()
@@ -447,16 +481,16 @@ class ConcreteCheckWidget(QWidget):
             if not any(cell.strip() for cell in row):
                 continue
             if len(row) != 2:
-                raise ValueError(f"Vrstica {line} mora imeti dva stolpca.")
+                raise ValueError(tr(f"Vrstica {line} mora imeti dva stolpca."))
             key, raw = (cell.strip() for cell in row)
             if line == 1 and key.casefold() == "parameter" and raw.casefold() in {"vrednost", "value"}:
                 continue
             if key not in self.field_specs or key in values:
-                raise ValueError(f"Vrstica {line} vsebuje neznano ali ponovljeno oznako »{key}«.")
+                raise ValueError(tr(f"Vrstica {line} vsebuje neznano ali ponovljeno oznako »{key}«."))
             values[key] = self.parameter_value(key, raw)
         changes = {key: value for key, value in values.items() if element.inputs.get(key) != value}
         if changes:
-            self.history.beginMacro("vnos parametrov iz Excela")
+            self.history.beginMacro(tr("vnos parametrov iz Excela"))
             for key, value in changes.items():
                 self.edit_input(key, value)
             self.history.endMacro()
@@ -515,7 +549,7 @@ class ConcreteCheckWidget(QWidget):
         self.active_calculation = (element, snapshot, element.results, show)
         worker.signals.finished.connect(self.finish_calculation, Qt.QueuedConnection)
         if element is self.current_element():
-            self.status.setText("Izračun poteka …")
+            self.status.setText(tr("Izračun poteka …"))
         QThreadPool.globalInstance().start(worker)
 
     @Slot(object)
@@ -588,20 +622,20 @@ class ConcreteCheckWidget(QWidget):
         element = self.current_element()
         if not element or not element.results:
             return
-        text = [f"{self.task.title} · {element.name}", element.status, element.results.get("details", "")]
+        text = [f"{tr(self.task.title)} · {element.name}", tr(element.status), tr(element.results.get("details", ""))]
         for row in element.results.get("checks", []):
             value = display_value(row["demand"], row["unit"])
             limit = display_value(row["limit"], row["unit"])
-            text.append(f"{row['label']}: {value} / {limit} ({display_ratio(row['ratio'])})")
+            text.append(f"{tr(row['label'])}: {value} / {limit} ({display_ratio(row['ratio'])})")
         QApplication.clipboard().setText("\n".join(filter(None, text)))
-        self.copy_button.setText("Kopirano")
+        self.copy_button.setText(tr("Kopirano"))
 
     @Slot()
     def show_trace(self):
         element = self.current_element()
         if element is not None:
             rows = [
-                (field.label, field.display_input(element.inputs.get(field.key, "")))
+                (tr(field.label), tr(field.display_input(element.inputs.get(field.key, ""))))
                 for field in self.definition.fields
                 if str(element.inputs.get(field.key, "")).strip()
             ]
@@ -621,24 +655,24 @@ class ConcreteCheckWidget(QWidget):
             return
 
         dialog = QDialog(self)
-        dialog.setWindowTitle(f"Interakcijski diagram N–M · {element.name}")
-        dialog.resize(780, 550)
+        dialog.setWindowTitle(f"{tr('Interakcijski diagram N–M')} · {element.name}")
+        size_dialog(dialog, 780, 550)
         layout = QVBoxLayout(dialog)
         chart = QSvgWidget()
-        chart.setMinimumSize(440, 280)
-        chart.setAccessibleName("Interakcijska ovojnica in vnesena kombinacija N–M")
-        chart.load(QByteArray(drawToString(interaction_drawing(interaction)).encode("utf-8")))
+        chart.setMinimumSize(280, 145)
+        localize(chart, "Interakcijska ovojnica in vnesena kombinacija N–M", "setAccessibleName")
+        chart.load(QByteArray(drawToString(interaction_drawing(interaction, translate=tr)).encode("utf-8")))
         chart.renderer().setAspectRatioMode(Qt.KeepAspectRatio)
         layout.addWidget(chart, 1)
         moment, normal = interaction["load"]
         caption = QLabel(
-            f"{element.status} · N = {display_value(normal, 'kN')} · M = {display_value(moment, 'kNm')}\n"
-            + interaction.get("caption", "Ovojnica prikazuje mejni napetosti. Status vključuje tudi kontrolo širine razpoke.")
+            f"{tr(element.status)} · N = {display_value(normal, 'kN')} · M = {display_value(moment, 'kNm')}\n"
+            + tr(interaction.get("caption", "Ovojnica prikazuje mejni napetosti. Status vključuje tudi kontrolo širine razpoke."))
         )
         caption.setWordWrap(True)
         layout.addWidget(caption)
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
-        buttons.button(QDialogButtonBox.Close).setText("Zapri")
+        buttons.button(QDialogButtonBox.Close).setText(tr("Zapri"))
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
         dialog.exec()
@@ -658,48 +692,62 @@ class ConcreteCheckWidget(QWidget):
             self.elements.setItemText(index, self.element_label(element))
         self.render_result(self.current_element())
 
+    def retranslate_ui(self):
+        for index, element in enumerate(self.task.elements):
+            self.elements.setItemText(index, self.element_label(element))
+        element = self.current_element()
+        self.render_result(element, self._result_error)
+        if self.active_calculation and self.active_calculation[0] is element:
+            self.status.setText(tr("Izračun poteka …"))
+
     def refresh_visualization(self):
         if self.visualization is not None:
             self.visualization.set_element(self.current_element())
 
     def render_result(self, element: Element | None, error: str = ""):
+        self._result_error = error
         self.refresh_visualization()
         result = element.results if element is not None else {}
         checks = result.get("checks", [])
         self.trace_button.setEnabled(bool(checks or result.get("steps")))
         self.copy_button.setEnabled(bool(result))
-        self.copy_button.setText("Kopiraj")
+        self.copy_button.setText(tr("Kopiraj"))
         self.interaction_button.setVisible(bool(result.get("interaction")))
         self.span_charts_button.setVisible(bool(result.get("span_profile")))
         self.stress_chart_button.setVisible(bool(result.get("section_profile")))
         self.trace_button.setToolTip(
-            "Prikaži vhodne podatke, formule in vmesne vrednosti."
-            if checks or result.get("steps") else "Postopek je na voljo po izračunu."
+            tr("Prikaži vhodne podatke, formule in vmesne vrednosti.")
+            if checks or result.get("steps") else tr("Postopek je na voljo po izračunu.")
         )
         status = self.definition.summarize_status(result)
         state = {"USTREZA": "pass", "NE USTREZA": "fail", "IZRAČUNANO": "done"}.get(status, "pending")
+        status = tr(status)
         if state == "pending":
-            status = "Pripravljeno za izračun"
+            status = tr("Pripravljeno za izračun")
         if checks:
             worst = max(checks, key=lambda row: row["ratio"])
-            status += f" · Največja izkoriščenost {display_ratio(worst['ratio'])}"
+            utilization = display_ratio(worst["ratio"])
+            status += f" · {utilization}"
+            self.status.setToolTip(tr("Največja izkoriščenost {ratio}", ratio=utilization))
+        else:
+            self.status.setToolTip("")
         if error:
             state = "fail"
-            status = error
-        self.status.setText(status if element is not None else "Dodajte element za začetek.")
+            status = tr(error)
+        self.status.setText(status if element is not None else tr("Dodajte element za začetek."))
         self.status.setProperty("resultState", state)
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
-        self.details.setText(result.get("details", "") or "Po izračunu se tu prikažejo pogoji in izkoriščenost.")
+        self.details.setText(tr(result.get("details", "")) or tr("Po izračunu se tu prikažejo pogoji in izkoriščenost."))
         self.details.setVisible(True)
         self.results.setRowCount(len(checks))
         for index, row in enumerate(checks):
             values = (
-                row["label"],
+                tr(row["label"]),
                 display_value(row["demand"], row["unit"]),
                 display_value(row["limit"], row["unit"]),
                 display_ratio(row["ratio"]),
-                "Ustreza" if row["ratio"] <= 1 else "Ne ustreza",
+                tr("Ustreza") if row["ratio"] <= 1 else tr("Ne ustreza"),
             )
             label = QLabel(values[0])
             label.setTextFormat(Qt.PlainText)
@@ -732,36 +780,36 @@ class ConcreteCheckWidget(QWidget):
 
 def show_calculation_trace(parent, element_name: str, basis: str, sources: str, inputs: list, result: dict):
     dialog = QDialog(parent)
-    dialog.setWindowTitle(f"Postopek izračuna · {element_name}")
-    dialog.resize(780, 650)
+    dialog.setWindowTitle(f"{tr('Postopek izračuna')} · {element_name}")
+    size_dialog(dialog, 780, 650)
     layout = QVBoxLayout(dialog)
     browser = QTextBrowser()
     browser.setOpenLinks(False)
     browser.anchorClicked.connect(lambda url: browser.scrollToAnchor(url.fragment()))
     layout.addWidget(browser, 1)
     buttons = QDialogButtonBox(QDialogButtonBox.Close)
-    buttons.button(QDialogButtonBox.Close).setText("Zapri")
+    buttons.button(QDialogButtonBox.Close).setText(tr("Zapri"))
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
 
     body = [
         f"<h2>{escape(element_name)}</h2>",
-        f"<p>{escape(basis)}</p>",
-        f"<p>{escape(result.get('details', ''))}</p>",
-        "<p><a href='#formule'>Formule</a> · <a href='#vnosi'>Vhodni podatki</a></p>",
-        "<h3><a name='formule'></a>Formule in vmesne vrednosti</h3>",
+        f"<p>{escape(tr(basis))}</p>",
+        f"<p>{escape(tr(result.get('details', '')))}</p>",
+        f"<p><a href='#formule'>{tr('Formule')}</a> · <a href='#vnosi'>{tr('Vhodni podatki')}</a></p>",
+        f"<h3><a name='formule'></a>{tr('Formule in vmesne vrednosti')}</h3>",
     ]
     if not result.get("steps"):
-        body.append("<p>Za prikaz formul ponovno izračunajte kontrolo.</p>")
+        body.append(f"<p>{tr('Za prikaz formul ponovno izračunajte kontrolo.')}</p>")
     for index, entry in enumerate(result.get("steps", []), 1):
-        label = f"{index}. {entry['label']}"
+        label = f"{index}. {tr(entry['label'])}"
         value = display_value(entry["value"], entry["unit"])
-        body.append(f"<p><b>{escape(label)} · {escape(value)}</b><br>{escape(entry['formula'])}</p>")
-    body.append("<h3><a name='vnosi'></a>Vhodni podatki</h3><table cellpadding='4'>")
+        body.append(f"<p><b>{escape(label)} · {escape(value)}</b><br>{escape(tr(entry['formula']))}</p>")
+    body.append(f"<h3><a name='vnosi'></a>{tr('Vhodni podatki')}</h3><table cellpadding='4'>")
     for label, value in inputs:
         body.append(f"<tr><td>{escape(label)}</td><td><b>{escape(str(value))}</b></td></tr>")
     body.append("</table>")
     if sources:
-        body.append(f"<h3>Podlaga in preglednice</h3><p>{escape(sources)}</p>")
+        body.append(f"<h3>{tr('Podlaga in preglednice')}</h3><p>{escape(tr(sources))}</p>")
     browser.setHtml("".join(body))
     dialog.exec()

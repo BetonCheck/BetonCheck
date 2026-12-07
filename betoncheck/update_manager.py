@@ -97,8 +97,8 @@ class UpdateManager:
 
             if delta_hours > self.cfg.offline_grace_hours:
                 raise UpdateError(
-                    f"Offline grace period ({self.cfg.offline_grace_hours} ur) je potekel. "
-                    "Poveži se na internet za version check."
+                    f"Obdobje uporabe brez spletnega preverjanja ({self.cfg.offline_grace_hours} ur) je poteklo. "
+                    "Za zagon mora biti spletno preverjanje različice uspešno."
                 )
 
             save_update_state({

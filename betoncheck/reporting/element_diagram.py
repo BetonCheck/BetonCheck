@@ -12,6 +12,8 @@ from reportlab.graphics.shapes import Circle, Drawing, Ellipse, Line, Path, Poly
 from reportlab.lib.colors import HexColor
 
 from betoncheck.core.models import Element
+from betoncheck.design import COLORS
+from betoncheck.localization import report_tr
 from betoncheck.reporting.interaction_plot import axis_limits
 from betoncheck.tasks.concrete_checks import FieldInputError, display_value, report_font_name, report_styles
 from betoncheck.tasks.service_checks import validate_rectangular_rows
@@ -69,10 +71,11 @@ def element_views(task_id: str) -> tuple[str, ...]:
 
 
 class ElementDiagram:
-    def __init__(self, definition, element: Element | None, *, dark: bool = False):
+    def __init__(self, definition, element: Element | None, translate=report_tr):
         self.definition = definition
         self.task_id = definition.meta.id
         self.element = element
+        self.translate = translate
         self.section_rect: QRectF | None = None
         self.dimension_labels: dict[str, QRectF] = {}
         self.bar_zones: dict[bool, QRectF] = {}
@@ -86,11 +89,10 @@ class ElementDiagram:
         profile = (element.results or {}).get("section_profile") if element else None
         self.section_profile = profile if isinstance(profile, dict) else {}
         self.font = report_font_name()
-        palette = (
-            ("#101c2c", "#22344c", "#e4ecfc", "#2b425f", "#ffbc76", "#81c1ff", "#285273")
-            if dark else ("#f8fbfb", "#eaf0f1", "#213842", "#e0eaed", "#9d3e12", "#14665f", "#b4d8d5")
+        self.background, self.grid, self.ink, self.concrete, self.steel, self.accent, self.zone = (
+            HexColor(COLORS[key]) for key in ("sketch_background", "sketch_grid", "text", "sketch_concrete",
+                                            "sketch_steel", "accent", "sketch_zone")
         )
-        self.background, self.grid, self.ink, self.concrete, self.steel, self.accent, self.zone = map(HexColor, palette)
 
     def read_values(self):
         if self.element is None:
@@ -125,7 +127,7 @@ class ElementDiagram:
         if self.task_id == "shear_slab":
             for key, symbol in (("VEd", "VEd"), ("N", "NEd (+ tlak)")):
                 if key in self.values:
-                    loads.append(f"{symbol} = {display_value(self.values[key], 'kN')}")
+                    loads.append(f"{self.translate(symbol)} = {display_value(self.values[key], 'kN')}")
 
         note = "Shematski prikaz. Kotirane vrednosti so iz trenutnih vnosov."
         if mode == "plan":
@@ -147,11 +149,13 @@ class ElementDiagram:
         elif self.task_id in {"shear_slab", "uls_shear_detail"}:
             v = self.values
             if all(key in v for key in ("legs", "phi", "s")):
-                note += (
-                    f" Strižna armatura: {display_value(v['legs'], '')} krakov × "
-                    f"Ø{display_value(v['phi'], 'mm')}, razmik {display_value(v['s'], 'mm')}."
+                reinforcement = self.translate(
+                    "Strižna armatura: {legs} krakov × Ø{diameter}, razmik {spacing}.",
+                    legs=display_value(v["legs"], ""), diameter=display_value(v["phi"], "mm"),
+                    spacing=display_value(v["s"], "mm"),
                 )
-        return note, "  ·  ".join(loads)
+                return f"{self.translate(note)} {reinforcement}", "  ·  ".join(loads)
+        return self.translate(note), "  ·  ".join(loads)
 
     def drawing(self, mode: str, *, preview: bool = False) -> Drawing | None:
         self.section_rect = None
@@ -182,7 +186,7 @@ class ElementDiagram:
                 if self.element is not None and mode in {"moment", "deflections", "stress"}
                 else "Za prikaz izberite element in preverite vnose."
             )
-            self.text(drawing, 310, 170, message, centered=True)
+            self.text(drawing, 310, 170, self.translate(message), centered=True)
         return drawing
 
     def svg(self, mode: str, *, preview: bool = False) -> bytes | None:
@@ -191,14 +195,15 @@ class ElementDiagram:
             return None
         data = drawToString(diagram)
         note, loads = self.caption(mode)
-        title = f"{self.element.name} · {VIEW_LABELS[mode]}" if self.element else VIEW_LABELS[mode]
+        view = self.translate(VIEW_LABELS[mode])
+        title = f"{self.element.name} · {view}" if self.element else view
         data = sub(r"<!DOCTYPE svg[^>]*>\s*", "", data, count=1)
         data = data.replace("<title>...</title>", f"<title>{escape(title)}</title>")
         data = data.replace("<desc>...</desc>", f"<desc>{escape(' '.join(filter(None, (note, loads))))}</desc>")
         return data.replace(f"font-family: {self.font};", "font-family: sans-serif;").encode("utf-8")
 
     def text(self, p, x, y, text, *, centered=False, color=None):
-        p.add(String(x, HEIGHT - y, text, textAnchor="middle" if centered else "start",
+        p.add(String(x, HEIGHT - y, self.translate(text), textAnchor="middle" if centered else "start",
                      fontName=self.font, fontSize=16, fillColor=color or self.ink))
 
     @staticmethod
@@ -300,12 +305,13 @@ class ElementDiagram:
         if axis is not None:
             y_axis = y_top + (y_bottom - y_top) * axis / height
             self.line(p, 32, y_axis, 588, y_axis, self.accent, 1, dash=True)
-            self.text(p, 310, 318, f"Nevtralna os od zgoraj · {display_value(axis, 'mm')}", centered=True)
+            self.text(p, 310, 318, self.translate("Nevtralna os od zgoraj · {depth}",
+                                                 depth=display_value(axis, "mm")), centered=True)
         for label, series, cx, color in (
             ("Beton [MPa]", concrete, 155, self.accent),
             ("Armatura [MPa]", steel, 465, self.steel),
         ):
-            self.text(p, cx, 53, label, centered=True)
+            self.text(p, cx, 53, self.translate(label), centered=True)
             self.line(p, cx, y_top - 9, cx, y_bottom + 9, self.ink)
             scale = 91 / max(1, max(abs(value) for _, value in series))
             points = [(cx + value * scale, y_top + depth / height * (y_bottom - y_top)) for depth, value in series]
@@ -534,10 +540,10 @@ class ElementDiagram:
                 if at is not None and extreme is not None:
                     p.add(Circle(x_at(at), HEIGHT - y_at(extreme), 4.5, fillColor=self.accent, strokeColor=None))
                     limit = numeric(self.span_profile.get("limit"))
-                    bound = f"  ·  meja {display_value(limit, 'mm')}" if limit is not None else ""
-                    self.text(p, 315, 337,
-                              f"w = {display_value(extreme, 'mm')} pri x = {display_value(at, 'm')}{bound}",
-                              centered=True, color=self.accent)
+                    bound = self.translate("  ·  meja {limit}", limit=display_value(limit, "mm")) if limit is not None else ""
+                    label = self.translate("w = {deflection} pri x = {location}",
+                                           deflection=display_value(extreme, "mm"), location=display_value(at, "m"))
+                    self.text(p, 315, 337, label + bound, centered=True, color=self.accent)
             for x, label, color, dashed in ((117, "Skupaj", self.accent, False),
                                             (239, "Obtežba", self.steel, True), (385, "Krčenje", self.ink, True)):
                 self.line(p, x, 311, x + 24, 311, color, width=2, dash=dashed)
@@ -637,7 +643,8 @@ def report_element_sketches(definition, element_data: dict) -> list:
         drawing.height *= scale
         note, loads = diagram.caption(mode)
         content = [
-            Paragraph(escape(f"{element.name} · Skica – {VIEW_LABELS[mode].lower()}"), styles["Heading3"]),
+            Paragraph(escape(f"{element.name} · {report_tr('Skica')} – {report_tr(VIEW_LABELS[mode]).lower()}"),
+                      styles["Heading3"]),
             drawing,
             Spacer(1, 4),
             Paragraph(escape(note), styles["BodyText"]),

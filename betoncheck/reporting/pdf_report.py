@@ -14,6 +14,7 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import Flowable, Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from betoncheck.core.models import RESULT_STATUSES
+from betoncheck.localization import report_language, report_tr
 from betoncheck.reporting.compact_report import (
     ACCENT, MUTED, REPORT_WIDTH, RULE, checks_for, compact_chapter, element_status,
     formatted_table, governing_check, para, report_type_styles, status_badge,
@@ -49,7 +50,7 @@ def _page_chrome(canvas, document) -> None:
     canvas.drawString(left, header_y, "BETONCHECK")
     canvas.setFont(font, 8)
     canvas.setFillColor(MUTED)
-    canvas.drawRightString(right, header_y, "ARMIRANOBETONSKE KONSTRUKCIJE")
+    canvas.drawRightString(right, header_y, report_tr("ARMIRANOBETONSKE KONSTRUKCIJE"))
     reference = document.project_reference
     if stringWidth(reference, font, 8) > 350:
         reference = reference[:160]
@@ -58,7 +59,7 @@ def _page_chrome(canvas, document) -> None:
         reference += "…"
     if reference:
         canvas.drawString(left, 32, reference)
-    canvas.drawRightString(right, 32, f"Stran {document.page}")
+    canvas.drawRightString(right, 32, f"{report_tr('Stran')} {document.page}")
     canvas.restoreState()
 
 
@@ -92,16 +93,21 @@ def _project_logo(path: str) -> Image | None:
 def build_project_report_pdf(
     out_path: Path, project_dict: dict, *, include_sketches: bool = False, detailed: bool = False,
 ) -> None:
+    with report_language(project_dict.get("report_language", "sl")):
+        _build_project_report_pdf(out_path, project_dict, include_sketches, detailed)
+
+
+def _build_project_report_pdf(out_path: Path, project_dict: dict, include_sketches: bool, detailed: bool) -> None:
     styles = report_type_styles()
-    project_name = str(project_dict.get("name") or "Projekt")
+    project_name = str(project_dict.get("name") or report_tr("Projekt"))
     author = str(project_dict.get("author") or "")
     reference = str(project_dict.get("reference") or "")
     revision = str(project_dict.get("revision") or "")
     client = str(project_dict.get("client") or "")
     notes = str(project_dict.get("report_notes") or "")
     tasks = [task for task in project_dict.get("tasks", []) if task.get("include_in_report", True)]
-    flow = [ChapterBookmark("pregled", "Pregled kontrol")]
-    title = [para("Računsko poročilo", styles["title"]), Spacer(1, 4), para(project_name, styles["project"])]
+    flow = [ChapterBookmark("pregled", report_tr("Pregled kontrol"))]
+    title = [para(report_tr("Računsko poročilo"), styles["title"]), Spacer(1, 4), para(project_name, styles["project"])]
     logo = _project_logo(project_dict.get("company_logo_path", ""))
     if logo is not None:
         cap = Table([[title, logo]], colWidths=[REPORT_WIDTH - 153, 153], hAlign="LEFT")
@@ -120,7 +126,7 @@ def build_project_report_pdf(
         ) if value
     ]
     info_rows = [
-        [para(label, styles["caption"]), para(value, styles["body"])]
+        [para(report_tr(label), styles["caption"]), para(value, styles["body"])]
         for label, value in metadata
     ]
     info = Table(info_rows, colWidths=[111, REPORT_WIDTH - 111], hAlign="LEFT")
@@ -133,18 +139,18 @@ def build_project_report_pdf(
     flow.append(info)
     if notes:
         flow.extend([
-            Spacer(1, 9), para("Opombe", styles["heading"]),
+            Spacer(1, 9), para(report_tr("Opombe"), styles["heading"]),
             Paragraph("<br/>".join(escape(line) for line in notes.splitlines()), styles["body"]),
         ])
-    flow.extend([Spacer(1, 13), para("Pregled kontrol", styles["chapter"]), Spacer(1, 5)])
+    flow.extend([Spacer(1, 13), para(report_tr("Pregled kontrol"), styles["chapter"]), Spacer(1, 5)])
 
     headings = ("Kontrola", "Elementi", "Merodajna izk.", "Status")
-    rows = [[para(heading, styles["headcell"]) for heading in headings]]
+    rows = [[para(report_tr(heading), styles["headcell"]) for heading in headings]]
     total = Counter()
     chapters = []
     for index, task in enumerate(tasks, 1):
         definition = get_task(task["definition_id"])
-        title = task.get("title") or definition.meta.name
+        title = report_tr(task.get("title") or definition.meta.name)
         elements = task.get("elements") or []
         counts = Counter(element_status(definition, element) for element in elements)
         total.update(counts)
@@ -175,20 +181,22 @@ def build_project_report_pdf(
         flow.append(formatted_table(rows, [248, 64, 89, 82]))
         flow.extend([
             Spacer(1, 6),
-            para("  ·  ".join(f"{status} {total[status]}" for status in RESULT_STATUSES if total[status])
-                 or "Elementi še niso dodani.", styles["caption"]),
+            para("  ·  ".join(f"{report_tr(status)} {total[status]}" for status in RESULT_STATUSES if total[status])
+                 or report_tr("Elementi še niso dodani."), styles["caption"]),
         ])
     else:
-        flow.append(para("V poročilo ni vključena nobena kontrola.", styles["body"]))
+        flow.append(para(report_tr("V poročilo ni vključena nobena kontrola."), styles["body"]))
     omitted_chapters = project_dict.get("omitted_chapters", 0)
     omitted_elements = project_dict.get("omitted_elements", 0)
     if omitted_chapters or omitted_elements:
         omitted_failures = project_dict.get("omitted_failures", 0)
-        exclusion = f"Izpuščeno iz poročila · poglavja {omitted_chapters}, elementi {omitted_elements}."
+        exclusion = report_tr("Izpuščeno iz poročila · poglavja {chapters}, elementi {elements}.",
+                              chapters=omitted_chapters, elements=omitted_elements)
         flow.extend([Spacer(1, 7), para(exclusion, styles["body"])])
         if omitted_failures:
-            flow.append(para(f"Med izpuščenimi elementi jih {omitted_failures} ne ustreza kontroli.", styles["body"]))
-    flow.extend([Spacer(1, 5), para(CHECK_SCOPE, styles["caption"]), Spacer(1, 15), *chapters])
+            flow.append(para(report_tr("Med izpuščenimi elementi jih {count} ne ustreza kontroli.",
+                                       count=omitted_failures), styles["body"]))
+    flow.extend([Spacer(1, 5), para(report_tr(CHECK_SCOPE), styles["caption"]), Spacer(1, 15), *chapters])
 
     with TemporaryDirectory(prefix=".betoncheck-pdf-", dir=out_path.parent) as temp_dir:
         draft = Path(temp_dir) / out_path.name
@@ -196,6 +204,6 @@ def build_project_report_pdf(
             str(draft), pagesize=A4, title=f"BetonCheck - {project_name}", author=author,
             leftMargin=50, rightMargin=50, topMargin=53, bottomMargin=58,
         )
-        document.project_reference = "  ·  ".join(filter(None, (reference, f"Revizija {revision}" if revision else "")))
+        document.project_reference = "  ·  ".join(filter(None, (reference, f"{report_tr('Revizija')} {revision}" if revision else "")))
         document.build(flow, onFirstPage=_page_chrome, onLaterPages=_page_chrome)
         draft.replace(out_path)
