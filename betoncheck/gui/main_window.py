@@ -3,9 +3,9 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, field
 import json
+from hashlib import sha256
 from pathlib import Path
 import re
-import shutil
 from typing import Optional
 from uuid import uuid4
 
@@ -29,7 +29,6 @@ from PySide6.QtWidgets import (
     QMenuBar,
     QMessageBox,
     QMenu,
-    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -47,16 +46,19 @@ from PySide6.QtWidgets import (
 from betoncheck.gui.ui_language import install_language, localize, localize_row, localize_tab, refresh_localized
 from betoncheck.localization import LANGUAGES, language_code, tr
 from betoncheck.core.models import (
-    Element, Project, ProjectSaveConflict, TaskInstance, load_project_snapshot, project_file_revision, save_project,
-    write_json_atomically,
+    BACKUP_DIRECTORY, PROJECT_EXTENSION, Element, Project, ProjectSaveConflict, TaskInstance,
+    load_project_snapshot, project_file_revision, project_path, recover_project_snapshot, save_project,
+    project_document_name, valid_project_name, write_json_atomically,
 )
+from betoncheck.core.project_files import copy_project_workspace, move_project_workspace
 from betoncheck.gui.batch_calculation import BatchCalculationDialog
 from betoncheck.gui.commands import bind_shortcut, menu_command
 from betoncheck.gui.concrete_check_widget import ConcreteCheckWidget
 from betoncheck.gui.drawing_workspace import DEFAULT_INSPECTOR_SHARE
 from betoncheck.gui.diagnostics_dialog import DiagnosticsDialog
 from betoncheck.gui.export_file import available_export_path, choose_export_path, export_label
-from betoncheck.gui.form_layout import configure_form, engineering_row
+from betoncheck.gui.form_layout import configure_form
+from betoncheck.gui.project_info import ProjectInfoWidget
 from betoncheck.gui.results_overview import ResultsOverview, search_text
 from betoncheck.gui.shear_slab_widget import ShearSlabWidget
 from betoncheck.gui.table_layout import WrappedTreeLabels
@@ -303,139 +305,12 @@ class WorkspaceProject:
     saved_data: dict = field(default_factory=dict)
     disk_revision: str | None = None
     last_pdf: Path | None = None
+    save_timer: QTimer | None = None
+    save_error: str = ""
 
     @property
     def dirty(self) -> bool:
         return self.project.to_dict() != self.saved_data
-
-
-class ProjectInfoWidget(QWidget):
-    save_requested = Signal(str, dict)
-    metadata_edited = Signal(dict)
-
-    def __init__(self, project: Project, project_dir: Path, parent: Optional[QWidget] = None):
-        super().__init__(parent)
-        self.setObjectName("contentCard")
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 18, 18, 18)
-        layout.setSpacing(12)
-
-        title = localize(QLabel(""), "Podatki o projektu")
-        title.setObjectName("pageTitle")
-        layout.addWidget(title)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.NoFrame)
-        document = QWidget()
-        sections = QVBoxLayout(document)
-        sections.setContentsMargins(0, 0, 10, 0)
-        sections.setSpacing(18)
-        identity, people = QWidget(), QWidget()
-        identity_form, people_form = QFormLayout(identity), QFormLayout(people)
-        form = QFormLayout()
-        for layout_form in (identity_form, people_form, form):
-            configure_form(layout_form)
-            layout_form.setContentsMargins(0, 0, 0, 0)
-        columns = AdaptiveRow(identity, people)
-        columns.box.setSpacing(20)
-        columns.box.setAlignment(identity, Qt.AlignTop)
-        columns.box.setAlignment(people, Qt.AlignTop)
-        sections.addWidget(columns)
-        sections.addLayout(form)
-        sections.addStretch()
-
-        self.name_edit = QLineEdit(project.name)
-        self.reference_edit = QLineEdit(project.reference)
-        self.revision_edit = QLineEdit(project.revision)
-        self.client_edit = QLineEdit(project.client)
-        self.author_edit = QLineEdit(project.author)
-        self.logo_edit = QLineEdit(project.company_logo_path)
-        self.path_edit = QLineEdit(str(project_dir))
-        for target, label, edit, width in (
-            (identity_form, "Naziv", self.name_edit, 310),
-            (identity_form, "Oznaka projekta", self.reference_edit, 180),
-            (identity_form, "Revizija", self.revision_edit, 110),
-            (people_form, "Naročnik", self.client_edit, 250),
-            (people_form, "Pripravil", self.author_edit, 250),
-        ):
-            engineering_row(target, label, edit, width=width)
-
-        self.reference_edit.setMaxLength(120)
-        localize(self.reference_edit, "npr. AB-2026-014", "setPlaceholderText")
-        self.revision_edit.setMaxLength(60)
-        localize(self.revision_edit, "npr. R01", "setPlaceholderText")
-        engineering_row(form, "Logotip podjetja", self._browse_row(self.logo_edit, self._browse_logo_path), width=590)
-
-        self.notes_edit = QPlainTextEdit(project.report_notes)
-        localize(self.notes_edit, "npr. Obseg računa ali spremembe v tej reviziji", "setPlaceholderText")
-        self.notes_edit.setMinimumHeight(78)
-        self.notes_edit.setMaximumHeight(120)
-        self.notes_edit.setMinimumWidth(160)
-        engineering_row(form, "Opombe v PDF-ju", self.notes_edit, width=590)
-        engineering_row(form, "Mapa projekta", self._browse_row(self.path_edit, self._browse_project_path), width=590)
-
-        self.metadata_edits = {
-            "name": self.name_edit, "reference": self.reference_edit, "revision": self.revision_edit,
-            "client": self.client_edit, "author": self.author_edit, "company_logo_path": self.logo_edit,
-        }
-        for edit in self.metadata_edits.values():
-            edit.textEdited.connect(self._emit_metadata)
-        self.notes_edit.textChanged.connect(self._emit_metadata)
-        scroll.setWidget(document)
-        layout.addWidget(scroll, 1)
-
-        hint = localize(QLabel(""), "Podatki se vključijo v PDF. Spremembo mape potrdite z gumbom Uporabi.")
-        hint.setObjectName("mutedLabel")
-        hint.setWordWrap(True)
-        actions = QHBoxLayout()
-        actions.addWidget(hint, 1)
-        self.save_btn = localize(QPushButton(""), "Uporabi")
-        self.save_btn.setObjectName("primaryButton")
-        self.save_btn.clicked.connect(self._emit_save)
-        actions.addWidget(self.save_btn)
-        layout.addLayout(actions)
-
-    def _browse_row(self, edit: QLineEdit, browse) -> QWidget:
-        row = QWidget()
-        row.setMaximumWidth(590)
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
-        button = localize(QPushButton(""), "Izberi …")
-        button.setObjectName("secondaryButton")
-        button.clicked.connect(browse)
-        layout.addWidget(edit, 1)
-        layout.addWidget(button)
-        return row
-
-    def _browse_project_path(self):
-        base = self.path_edit.text().strip() or str(Path.home())
-        current = Path(base)
-        selected = QFileDialog.getExistingDirectory(self, tr("Izberi novo nadrejeno mapo"), str(current.parent))
-        if selected:
-            self.path_edit.setText(str(Path(selected) / current.name))
-
-    def _browse_logo_path(self):
-        base = str(Path(self.logo_edit.text().strip()).parent) if self.logo_edit.text().strip() else str(Path.home())
-        selected, _ = QFileDialog.getOpenFileName(
-            self, tr("Izberi logotip podjetja"), base,
-            "Slike (*.png *.jpg *.jpeg *.bmp *.svg *.webp);;Vse datoteke (*.*)",
-        )
-        if selected:
-            self.logo_edit.setText(selected)
-            self._emit_metadata()
-
-    def metadata(self) -> dict[str, str]:
-        return {key: edit.text().strip() for key, edit in self.metadata_edits.items()} | {
-            "report_notes": self.notes_edit.toPlainText().strip(),
-        }
-
-    def _emit_metadata(self):
-        self.metadata_edited.emit(self.metadata())
-
-    def _emit_save(self):
-        self.save_requested.emit(self.path_edit.text().strip(), self.metadata())
 
 
 class DetachableTabBar(QTabBar):
@@ -806,12 +681,7 @@ class MainWindow(QMainWindow):
             return
         if new_name == old_name:
             return
-
-        ws.project.name = new_name
-        profile = self._project_profile(ws)
-        if profile is not None:
-            profile.name_edit.setText(new_name)
-        self._refresh_workspace_status(ws)
+        self._rename_project(ws, new_name)
 
     def _position_tabbar_buttons(self):
         bar = self.workspace_tabs.tabBar()
@@ -891,6 +761,7 @@ class MainWindow(QMainWindow):
         a_open.setShortcut(QKeySequence.Open)
         a_open.triggered.connect(self.open_project)
         filem.addAction(a_open)
+        menu_command(filem, "Odpri projektno datoteko …", self.open_project_document)
 
         a_open_example = localize(QAction("", self), "Projektne predloge")
         a_open_example.triggered.connect(self.open_example)
@@ -1525,7 +1396,14 @@ class MainWindow(QMainWindow):
             menu_command(menu, "Shrani kot …", lambda: self._save_workspace_as(ws), keys="Ctrl+Shift+S")
             menu.addSeparator()
             menu_command(menu, "Odpri mapo projekta", lambda: self._open_local_path(ws.project_dir))
-            menu_command(menu, "Kopiraj celotno pot projekta", lambda: self._copy_project_path(ws))
+            menu_command(menu, "Premakni mapo projekta …", lambda: self._choose_project_destination(ws))
+            if ws.project.auto_named_folder and ws.project.name != ws.project_dir.name:
+                menu_command(menu, "Uskladi ime mape z nazivom projekta", lambda: self._move_project_directory(
+                    ws, ws.project_dir.parent / ws.project.name, keep_generated_name=True))
+            menu_command(menu, "Kopiraj celotno pot projektne datoteke", lambda: self._copy_project_path(ws))
+            menu_command(menu, "Dodaj priloge …", lambda: self._add_project_attachments(ws))
+            if (ws.project_dir / "Priloge").is_dir():
+                menu_command(menu, "Odpri priloge", lambda: self._open_local_path(ws.project_dir / "Priloge"))
         return menu
 
     def _show_workspace_tab_context(self, position):
@@ -1541,8 +1419,19 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(tr("Poti ni mogoče odpreti."), 5000)
 
     def _copy_project_path(self, ws):
-        QApplication.clipboard().setText(str(ws.project_dir.resolve() / "project.json"))
+        try:
+            document = project_path(ws.project_dir.resolve())
+        except (OSError, ValueError) as error:
+            self.statusBar().showMessage(tr(str(error)), 6000)
+            return
+        QApplication.clipboard().setText(str(document))
         self.statusBar().showMessage(tr("Pot projekta je kopirana."), 4000)
+
+    def _add_project_attachments(self, ws):
+        selected, _ = QFileDialog.getOpenFileNames(self._report_export_window(ws), tr("Dodaj priloge …"), str(ws.project_dir))
+        if selected:
+            ws.project.attachments.extend(path for path in selected if path not in ws.project.attachments)
+            self._refresh_workspace_status(ws)
 
     def _update_report_menu(self, export, last_pdf, folder):
         ws = self._current_workspace()
@@ -1580,10 +1469,12 @@ class MainWindow(QMainWindow):
             if not url.isLocalFile():
                 continue
             path = Path(url.toLocalFile())
-            if path.name.casefold() == "project.json":
-                path = path.parent
-            if (path / "project.json").is_file() and path not in paths:
-                paths.append(path)
+            try:
+                document = project_path(path)
+            except (OSError, ValueError):
+                continue
+            if document.is_file() and document.parent.name != BACKUP_DIRECTORY and document not in paths:
+                paths.append(document)
         return paths
 
     def dragEnterEvent(self, event):
@@ -1771,6 +1662,9 @@ class MainWindow(QMainWindow):
 
         tab, ui = self._create_project_tab()
         ws = WorkspaceProject(project_dir=project_dir, project=project, ui=ui, disk_revision=disk_revision)
+        ws.save_timer = QTimer(tab, singleShot=True)
+        ws.save_timer.setInterval(750)
+        ws.save_timer.timeout.connect(lambda: self._save_workspace(ws, quiet=True))
         ws.saved_data = deepcopy(project.to_dict())
         self.workspace_projects[tab] = ws
         idx = self.workspace_tabs.addTab(tab, project.name)
@@ -1821,14 +1715,14 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "BetonCheck", tr("Vnesi ali izberi nadrejeno mapo."))
             return
 
-        if project_name in {".", ".."} or any(char in project_name for char in '<>:"/\\|?*'):
+        if not valid_project_name(project_name):
             QMessageBox.warning(self, tr("Nov projekt"), tr("Naziv vsebuje znak, ki ga ni mogoče uporabiti v imenu mape."))
             return
 
         root_path = Path(base_path).expanduser()
         project_dir = root_path / project_name
 
-        if project_dir.exists() and (project_dir / "project.json").exists():
+        if project_dir.exists():
             overwrite = QMessageBox.question(
                 self,
                 tr("Projekt že obstaja"),
@@ -1843,7 +1737,7 @@ class MainWindow(QMainWindow):
         self.create_project_workspace(project_dir, project_name, task_ids)
 
     def create_project_workspace(self, project_dir: Path, project_name: str, task_ids):
-        project = Project(name=project_name)
+        project = Project(name=project_name, auto_named_folder=project_dir.name == project_name)
         definitions = all_tasks()
         for key in task_ids:
             definition = definitions[key]
@@ -1853,6 +1747,7 @@ class MainWindow(QMainWindow):
                                   chosen_reinf=definition.default_chosen_reinf())],
             ))
         try:
+            project_dir.mkdir(parents=True, exist_ok=False)
             revision = save_project(project_dir, project, expected_revision=None)
         except OSError as exc:
             QMessageBox.critical(self, "BetonCheck", tr(f"Projekta ni mogoče shraniti.\n{exc}"))
@@ -1871,6 +1766,16 @@ class MainWindow(QMainWindow):
         if selected:
             self._open_project_path(Path(selected))
 
+    def open_project_document(self):
+        workspace = self._current_workspace()
+        directory = workspace.project_dir if workspace else self.default_project_root
+        selected, _ = QFileDialog.getOpenFileName(
+            self, tr("Odpri projektno datoteko …"), str(directory or ""),
+            tr("Projekti BetonCheck (*.bck project.json)"),
+        )
+        if selected:
+            self._open_project_path(Path(selected))
+
     def open_example(self):
         idx = self.workspace_tabs.indexOf(self.start_tab)
         if idx < 0:
@@ -1879,22 +1784,52 @@ class MainWindow(QMainWindow):
         if idx >= 0:
             self.workspace_tabs.setCurrentIndex(idx)
 
-    def _open_project_path(self, project_path: Path, *, quiet=False):
+    def _open_project_path(self, source: Path, *, quiet=False):
+        directory = source
         try:
-            if self._activate_open_project(project_path):
+            path = source.resolve()
+            directory = path.parent if path.is_file() else path
+            if path.is_file():
+                project_path(path)
+            if directory.name == BACKUP_DIRECTORY:
+                raise ValueError("Varnostno kopijo obnovite iz mape projekta.")
+            if self._activate_open_project(directory):
                 return True
-            project, revision = load_project_snapshot(project_path)
-        except FileNotFoundError:
+            project, revision = load_project_snapshot(directory)
+        except (FileNotFoundError, ValueError, TypeError, AttributeError) as ex:
+            if quiet:
+                return False
+            try:
+                recovered = recover_project_snapshot(directory)
+            except (OSError, ValueError):
+                recovered = None
+            if recovered and QMessageBox.question(self, "BetonCheck", tr(
+                "Projektne datoteke ni mogoče prebrati. Obnovim zadnjo veljavno varnostno kopijo?"
+            ), QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
+                project, token = recovered
+                try:
+                    revision = save_project(directory, project, expected_revision=token, recovered=True)
+                except (OSError, ValueError) as error:
+                    QMessageBox.critical(self, "BetonCheck", str(error))
+                    return False
+            else:
+                if isinstance(ex, FileNotFoundError):
+                    QMessageBox.warning(self, "BetonCheck", tr("Izbrana mapa ne vsebuje projekta BetonCheck."))
+                else:
+                    QMessageBox.critical(self, "BetonCheck", tr("Projekta ni mogoče odpreti. {error}", error=ex))
+                return False
+        except OSError as ex:
             if not quiet:
-                QMessageBox.warning(self, "BetonCheck", tr("Izbrana mapa ne vsebuje projekta BetonCheck."))
-            return False
-        except Exception as ex:
-            if not quiet:
-                QMessageBox.critical(self, "BetonCheck", tr(f"Projekta ni mogoče odpreti. {ex}"))
+                QMessageBox.critical(self, "BetonCheck", tr("Projekta ni mogoče odpreti. {error}", error=ex))
             return False
 
-        self._push_recent_project(project_path)
-        self.open_project_in_workspace(project_path, project, revision)
+        project, draft_dirty = self._offer_project_draft(directory, project, revision) if not quiet else (project, False)
+        self._push_recent_project(directory)
+        self.open_project_in_workspace(directory, project, revision)
+        if draft_dirty:
+            ws = self._workspace_for_tab(self._find_open_project_tab_by_dir(directory))
+            ws.saved_data = {}
+            self._refresh_workspace_status(ws)
         return True
 
     def _push_recent_project(self, p: Path):
@@ -1910,7 +1845,12 @@ class MainWindow(QMainWindow):
         self.recent_empty.setVisible(not self.recent_projects)
         self.recent_list.setVisible(bool(self.recent_projects))
         for p in self.recent_projects:
-            item = QListWidgetItem(p.name or str(p))
+            try:
+                document = project_path(p)
+                title = document.stem if document.suffix.casefold() == PROJECT_EXTENSION else p.name
+            except (OSError, ValueError):
+                title = p.name
+            item = QListWidgetItem(title or str(p))
             item.setData(Qt.UserRole, str(p))
             item.setToolTip(str(p))
             self.recent_list.addItem(item)
@@ -1921,7 +1861,7 @@ class MainWindow(QMainWindow):
         if not raw:
             return
         p = Path(raw)
-        if not (p / "project.json").is_file():
+        if not p.is_dir():
             QMessageBox.warning(self, "BetonCheck", tr(f"Projekt trenutno ni dosegljiv.\n{p}"))
             return
         self._open_project_path(p)
@@ -1931,11 +1871,16 @@ class MainWindow(QMainWindow):
         widget = ws.ui.task_tabs.widget(index)
         return widget if isinstance(widget, ProjectInfoWidget) else None
 
-    def _refresh_workspace_status(self, ws: WorkspaceProject):
+    def _refresh_workspace_status(self, ws: WorkspaceProject, *, schedule=True):
         name = ws.project.name
         dirty = ws.dirty
         ws.ui.title.setText(name)
-        ws.ui.save_state.setText(tr("Neshranjene spremembe") if dirty else tr("Shranjeno"))
+        if dirty and schedule and ws.save_timer:
+            ws.save_error = ""
+            ws.save_timer.start()
+        status = "Napaka pri shranjevanju" if ws.save_error else "Shranjevanje …" if dirty else "Vse spremembe shranjene"
+        ws.ui.save_state.setText(tr(status))
+        ws.ui.save_state.setToolTip(ws.save_error)
         ws.ui.save_state.setProperty("dirty", dirty)
         ws.ui.save_state.style().unpolish(ws.ui.save_state)
         ws.ui.save_state.style().polish(ws.ui.save_state)
@@ -1952,11 +1897,16 @@ class MainWindow(QMainWindow):
                     detached.setWindowTitle(title)
                 break
 
-    def _save_workspace(self, ws: WorkspaceProject | None) -> bool:
+    def _save_workspace(self, ws: WorkspaceProject | None, *, quiet=False) -> bool:
         if ws is None:
             return False
+        if not quiet:
+            self._commit_project_form_name(ws)
+        if ws.save_timer:
+            ws.save_timer.stop()
         try:
-            if ws.dirty or ws.disk_revision is None:
+            written = ws.dirty or ws.disk_revision is None or project_path(ws.project_dir).suffix.casefold() != PROJECT_EXTENSION
+            if written:
                 ws.disk_revision = save_project(ws.project_dir, ws.project, expected_revision=ws.disk_revision)
             elif project_file_revision(ws.project_dir) != ws.disk_revision:
                 raise ProjectSaveConflict(
@@ -1964,14 +1914,61 @@ class MainWindow(QMainWindow):
                     "Zaprite projekt in ga ponovno odprite ali shranite kopijo v drugo mapo."
                 )
         except (OSError, ValueError) as exc:
-            QMessageBox.critical(self, tr("Shranjevanje ni uspelo"), tr(f"Projekta ni bilo mogoče shraniti.\n{exc}"))
+            ws.save_error = tr(str(exc))
+            if ws.dirty:
+                try:
+                    draft = self._draft_path(ws.project_dir)
+                    write_json_atomically(draft, {"base": ws.disk_revision, "project": ws.project.to_dict()})
+                    ws.save_error += "\n" + tr("Neshranjena kopija: {path}", path=draft)
+                except (OSError, ValueError):
+                    pass
+            self._refresh_workspace_status(ws, schedule=False)
+            self._report_export_window(ws).statusBar().showMessage(tr("Napaka pri shranjevanju"), 6000)
+            if not quiet:
+                QMessageBox.critical(self, tr("Shranjevanje ni uspelo"), tr("Projekta ni bilo mogoče shraniti.\n{error}", error=exc))
             return False
+        ws.save_error = ""
         ws.saved_data = deepcopy(ws.project.to_dict())
+        if written:
+            self._remove_project_draft(ws.project_dir)
         self._refresh_workspace_status(ws)
+        self.refresh_recent_list()
         return True
 
+    @staticmethod
+    def _draft_path(directory):
+        key = sha256(str(directory.resolve()).casefold().encode("utf-8")).hexdigest()
+        return appdata_dir() / "Obnova" / f"{key}.json"
+
+    def _remove_project_draft(self, directory):
+        try:
+            self._draft_path(directory).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _offer_project_draft(self, directory, project, revision):
+        draft = self._draft_path(directory)
+        try:
+            data = json.loads(draft.read_text(encoding="utf-8"))
+            pending = Project.from_dict(data["project"])
+            if pending.id != project.id or pending.to_dict() == project.to_dict():
+                return project, False
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return project, False
+        if data.get("base") != revision:
+            self.statusBar().showMessage(tr("Na disku je novejša različica. Neshranjena kopija: {path}", path=draft), 10000)
+            return project, False
+        accepted = QMessageBox.question(self, "BetonCheck", tr("Obnovim neshranjene spremembe projekta?"),
+                                        QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return (pending, True) if accepted == QMessageBox.Yes else (project, False)
+
     def _confirm_close(self, ws: WorkspaceProject | None, parent=None) -> bool:
-        if ws is None or not ws.dirty:
+        if ws is None:
+            return True
+        self._commit_project_form_name(ws)
+        if not ws.dirty:
+            return True
+        if self._save_workspace(ws, quiet=True):
             return True
         dialog = QMessageBox(parent or self)
         dialog.setIcon(QMessageBox.Warning)
@@ -1985,7 +1982,10 @@ class MainWindow(QMainWindow):
         dialog.setEscapeButton(cancel_button)
         dialog.exec()
         action = dialog.clickedButton()
-        return action is discard_button or (action is save_button and self._save_workspace(ws))
+        if action is discard_button:
+            self._remove_project_draft(ws.project_dir)
+            return True
+        return action is save_button and self._save_workspace(ws)
 
     def save(self):
         self._save_workspace(self._current_workspace())
@@ -1999,24 +1999,21 @@ class MainWindow(QMainWindow):
             QMessageBox.information(parent, "BetonCheck", tr("Najprej odpri projekt."))
             return
 
+        self._commit_project_form_name(ws)
         directory = QFileDialog.getExistingDirectory(parent, tr("Izberi mapo za kopijo projekta"))
         if not directory:
             return
         destination = Path(directory).resolve()
         if destination == ws.project_dir.resolve():
-            self._save_workspace(ws)
+            QMessageBox.warning(parent, "BetonCheck", tr("Izberite ciljno mapo zunaj trenutnega projekta."))
             return
-        if (destination / "project.json").exists():
-            QMessageBox.warning(parent, "BetonCheck", tr("V izbrani mapi že obstaja projekt. Izberi drugo mapo."))
-            return
-
+        if destination.is_dir() and any(destination.iterdir()):
+            destination = destination / Path(project_document_name(ws.project.name)).stem
         copied = deepcopy(ws.project)
         copied.id = uuid4().hex
-        copied.name = destination.name
-        if copied.company_logo_path and not Path(copied.company_logo_path).is_absolute():
-            copied.company_logo_path = str(ws.project_dir / copied.company_logo_path)
+        copied.auto_named_folder = False
         try:
-            revision = save_project(destination, copied, expected_revision=None)
+            revision = copy_project_workspace(ws.project_dir, destination, copied)
         except (OSError, ValueError) as exc:
             QMessageBox.critical(parent, tr("Shranjevanje ni uspelo"), str(exc))
             return
@@ -2402,8 +2399,10 @@ class MainWindow(QMainWindow):
 
         if fixed_id == "project_info":
             w = ProjectInfoWidget(ws.project, ws.project_dir)
-            w.save_requested.connect(lambda path, metadata: self._apply_project_info(ws, path, metadata))
-            w.metadata_edited.connect(lambda metadata: self._update_metadata(ws, metadata))
+            w.name_edited.connect(lambda name: self._rename_project(ws, name))
+            w.authors_edited.connect(lambda authors: self._update_project_authors(ws, authors))
+            w.move_requested.connect(lambda: self._choose_project_destination(ws))
+            w.open_folder_requested.connect(lambda: self._open_local_path(ws.project_dir))
             tab_title, icon = "Podatki o projektu", "navigator"
         elif fixed_id == "results_overview":
             w = ResultsOverview(ws.project)
@@ -2626,75 +2625,82 @@ class MainWindow(QMainWindow):
                     ws.ui.tree.setCurrentItem(child)
                     return
 
-    def _update_metadata(self, ws: WorkspaceProject, metadata: dict[str, str]):
-        project = ws.project
-        if metadata["name"]:
-            project.name = metadata["name"]
-        project.author = metadata["author"]
-        project.company_logo_path = metadata["company_logo_path"]
-        project.reference = metadata["reference"]
-        project.revision = metadata["revision"]
-        project.client = metadata["client"]
-        project.report_notes = metadata["report_notes"]
+    def _update_project_authors(self, ws: WorkspaceProject, authors: list[str]):
+        ws.project.set_authors(authors)
         self._refresh_workspace_status(ws)
 
-    def _apply_project_info(self, ws: WorkspaceProject, path_raw: str, metadata: dict[str, str]):
-        if not metadata["name"]:
-            QMessageBox.warning(self, tr("Podatki o projektu"), tr("Vnesi naziv projekta."))
-            return
-        if not path_raw:
-            QMessageBox.warning(self, tr("Podatki o projektu"), tr("Izberi mapo projekta."))
-            return
+    def _commit_project_form_name(self, ws: WorkspaceProject):
+        if (profile := self._project_profile(ws)) and profile.name_edit.text().strip() != ws.project.name:
+            self._rename_project(ws, profile.name_edit.text().strip())
 
+    def _rename_project(self, ws: WorkspaceProject, name: str):
+        if not valid_project_name(name):
+            if profile := self._project_profile(ws):
+                profile.name_edit.setText(ws.project.name)
+            self._report_export_window(ws).statusBar().showMessage(tr("Naziva ni mogoče uporabiti kot ime projektne datoteke."), 6000)
+            return
+        ws.project.name = name
+        if profile := self._project_profile(ws):
+            profile.name_edit.setText(name)
+        self._refresh_workspace_status(ws)
+
+    def _choose_project_destination(self, ws: WorkspaceProject):
+        if any(workspace is ws for workspace in self._report_exports.values()):
+            self._report_export_window(ws).statusBar().showMessage(tr("Počakajte, da se izvoz PDF-ja zaključi."), 6000)
+            return
+        parent = self._report_export_window(ws)
+        directory = QFileDialog.getExistingDirectory(parent, tr("Izberi novo nadrejeno mapo"), str(ws.project_dir.parent))
+        if directory:
+            self._move_project_directory(ws, Path(directory) / ws.project_dir.name)
+
+    def _move_project_directory(self, ws: WorkspaceProject, new_dir: Path, *, keep_generated_name=False):
         old_dir = ws.project_dir
-        new_dir = Path(path_raw).expanduser()
         try:
             old_resolved = old_dir.resolve()
-            new_resolved = new_dir.resolve(strict=False)
-        except Exception as ex:
+            new_resolved = (old_resolved.parent / new_dir.expanduser()).resolve()
+        except (OSError, ValueError) as ex:
             QMessageBox.critical(self, tr("Podatki o projektu"), tr(f"Pot do mape ni veljavna.\n\n{ex}"))
             return
 
-        if old_resolved != new_resolved:
-            if new_dir.exists() or new_resolved.is_relative_to(old_resolved):
-                QMessageBox.warning(
-                    self,
-                    tr("Podatki o projektu"),
-                    tr("Ciljna mapa že obstaja ali je znotraj trenutne mape.\n{path}\n\nIzberi pot do nove mape.", path=new_dir),
-                )
-                return
-            logo = metadata["company_logo_path"]
-            if logo and Path(logo).is_absolute():
-                try:
-                    relative_logo = Path(logo).resolve().relative_to(old_resolved)
-                except (OSError, ValueError):
-                    pass
-                else:
-                    metadata = metadata | {"company_logo_path": str(relative_logo)}
-            self._update_metadata(ws, metadata)
-            if not self._save_workspace(ws):
-                return
+        if old_resolved == new_resolved:
+            return
+        if any(workspace is ws for workspace in self._report_exports.values()):
+            self._report_export_window(ws).statusBar().showMessage(tr("Počakajte, da se izvoz PDF-ja zaključi."), 6000)
+            return
+        if new_resolved.exists() or new_resolved.is_relative_to(old_resolved):
+            QMessageBox.warning(
+                self, tr("Podatki o projektu"),
+                tr("Ciljna mapa že obstaja ali je znotraj trenutne mape.\n{path}\n\nIzberi pot do nove mape.", path=new_dir),
+            )
+            return
+        logo = Path(ws.project.company_logo_path)
+        if logo.is_absolute():
             try:
-                new_resolved.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(old_resolved), str(new_resolved))
-            except Exception as ex:
-                QMessageBox.critical(
-                    self,
-                    tr("Podatki o projektu"),
-                    tr("Mape projekta ni mogoče premakniti.\n{old}\n→ {new}\n\n{error}", old=old_dir, new=new_dir, error=ex),
-                )
-                return
-            ws.project_dir = new_resolved
-            if (profile := self._project_profile(ws)) is not None:
-                profile.path_edit.setText(str(new_resolved))
-                profile.logo_edit.setText(ws.project.company_logo_path)
-            self.recent_projects = [
-                new_resolved if p.resolve() == old_resolved else p for p in self.recent_projects
-            ]
-            self._push_recent_project(new_resolved)
-
-        self._update_metadata(ws, metadata)
-        self._save_workspace(ws)
+                ws.project.company_logo_path = str(logo.resolve().relative_to(old_resolved))
+            except (OSError, ValueError):
+                pass
+        if not self._save_workspace(ws):
+            return
+        try:
+            retired = move_project_workspace(old_resolved, new_resolved, ws.disk_revision)
+        except OSError as ex:
+            QMessageBox.critical(
+                self, tr("Podatki o projektu"),
+                tr("Mape projekta ni mogoče premakniti.\n{old}\n→ {new}\n\n{error}", old=old_dir, new=new_dir, error=ex),
+            )
+            return
+        ws.project_dir = new_resolved
+        if ws.project.auto_named_folder and not keep_generated_name and new_resolved.name != ws.project.name:
+            ws.project.auto_named_folder = False
+        if profile := self._project_profile(ws):
+            profile.set_project_directory(new_resolved)
+        if ws.last_pdf and ws.last_pdf.is_relative_to(old_resolved):
+            ws.last_pdf = new_resolved / ws.last_pdf.relative_to(old_resolved)
+        self.recent_projects = [new_resolved if p == old_resolved else p for p in self.recent_projects]
+        self._push_recent_project(new_resolved)
+        self._refresh_workspace_status(ws)
+        if retired:
+            self._report_export_window(ws).statusBar().showMessage(tr("Izvorna kopija je ostala v mapi {path}.", path=retired), 8000)
 
     def export_report(self):
         ws = self._current_workspace()

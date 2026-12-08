@@ -2,26 +2,30 @@
 setlocal
 cd /d %~dp0\..
 
-if not exist .venv (
-  echo Create venv first: python -m venv .venv
+if exist .venv\Scripts\python.exe (
+  set "BUILD_PYTHON=.venv\Scripts\python.exe"
+) else if exist venv\Scripts\python.exe (
+  set "BUILD_PYTHON=venv\Scripts\python.exe"
+) else (
+  echo Create a virtual environment first: python -m venv .venv
   exit /b 1
 )
 
-call .venv\Scripts\activate
-
-python -m pip install -r requirements.txt
-python -m pip install nuitka
+"%BUILD_PYTHON%" -m pip install -r requirements.txt nuitka
+if errorlevel 1 exit /b 1
 
 REM Build standalone exe
-python -m nuitka ^
+"%BUILD_PYTHON%" -m nuitka ^
   --standalone ^
   --onefile ^
   --assume-yes-for-downloads ^
   --windows-console-mode=disable ^
   --enable-plugin=pyside6 ^
+  --include-data-dir=betoncheck/gui/assets=betoncheck/gui/assets ^
   --include-data-dir=betoncheck/reporting/fonts=betoncheck/reporting/fonts ^
   --output-filename=BetonCheck.exe ^
   run.py
+if errorlevel 1 exit /b 1
 
-echo Done. Output in current folder (or in build output dir).
+echo BetonCheck.exe is ready. Run build\install_windows.ps1 in PowerShell to install it.
 endlocal

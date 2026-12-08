@@ -7,6 +7,7 @@ import uuid
 import json
 import os
 import tempfile
+import re
 import datetime as dt
 
 from PySide6.QtCore import QLockFile
@@ -79,6 +80,14 @@ class TaskInstance:
     include_in_report: bool = True
     elements: List[Element] = field(default_factory=list)
 
+def project_authors(data: dict) -> list[str]:
+    """Use an ordered list when present and keep an older author line intact."""
+    names = data.get("authors")
+    if not isinstance(names, list):
+        names = [data.get("author")]
+    return [name.strip() for name in names if isinstance(name, str) and name.strip()]
+
+
 @dataclass
 class Project:
     version: str = "0.1.0"
@@ -94,6 +103,17 @@ class Project:
     client: str = ""
     report_notes: str = ""
     report_configuration: Dict[str, Any] = field(default_factory=dict)
+    authors: list[str] | None = None
+    auto_named_folder: bool = False
+    attachments: list = field(default_factory=list)
+    report_blocks: list = field(default_factory=list)
+
+    def __post_init__(self):
+        self.set_authors(project_authors({"authors": self.authors, "author": self.author}))
+
+    def set_authors(self, names: list[str]) -> None:
+        self.authors = project_authors({"authors": names})
+        self.author = ", ".join(self.authors)
 
     def touch(self) -> None:
         self.modified_at = _now_iso()
@@ -101,11 +121,16 @@ class Project:
     def to_dict(self) -> Dict[str, Any]:
         return {
             "version": self.version,
+            "format_version": PROJECT_FORMAT_VERSION,
             "id": self.id,
             "name": self.name,
             "created_at": self.created_at,
             "modified_at": self.modified_at,
-            "author": self.author,
+            "author": ", ".join(self.authors or []),
+            "authors": list(self.authors or []),
+            "auto_named_folder": self.auto_named_folder,
+            "attachments": self.attachments,
+            "report_blocks": self.report_blocks,
             "company_logo_path": self.company_logo_path,
             "reference": self.reference,
             "revision": self.revision,
@@ -149,6 +174,10 @@ class Project:
             created_at=d.get("created_at", _now_iso()),
             modified_at=d.get("modified_at", _now_iso()),
             author=d.get("author", ""),
+            authors=project_authors(d),
+            auto_named_folder=d.get("auto_named_folder") is True,
+            attachments=d["attachments"] if isinstance(d.get("attachments"), list) else [],
+            report_blocks=d["report_blocks"] if isinstance(d.get("report_blocks"), list) else [],
             company_logo_path=d.get("company_logo_path", ""),
             tasks=[],
             reference=str(d.get("reference") or ""),
@@ -185,8 +214,42 @@ class ProjectSaveConflict(OSError):
     """The project file changed, or another application is writing it."""
 
 
+PROJECT_FORMAT_VERSION = 1
+PROJECT_EXTENSION = ".bck"
+BACKUP_DIRECTORY = "Varnostne kopije"
+MAX_PROJECT_BACKUPS = 10
+_RESERVED_NAMES = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)", re.IGNORECASE)
+
+
+def valid_project_name(name: str) -> bool:
+    return bool(name and name.strip() == name and not name.endswith(".") and len(name) <= 120
+                and not _RESERVED_NAMES.match(name) and not re.search(r'[<>:"/\\|?*\x00-\x1f]', name))
+
+
+def project_document_name(name: str) -> str:
+    if not valid_project_name(name):
+        # Older files could contain a title that was never used as a filename.
+        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")[:120].rstrip(" .")
+        if not valid_project_name(name):
+            name = "BetonCheck"
+    return name + PROJECT_EXTENSION
+
+
+def project_transfer_lock(directory: Path) -> QLockFile:
+    return QLockFile(str(directory.parent / f".{directory.name}.betoncheck-transfer.lock"))
+
+
 def project_path(project_dir: Path) -> Path:
-    return project_dir / "project.json"
+    if project_dir.is_file():
+        if project_dir.suffix.casefold() == PROJECT_EXTENSION or project_dir.name.casefold() == "project.json":
+            return project_dir
+        raise ValueError("Izbrana datoteka ni projekt BetonCheck.")
+    if project_dir.exists() and not project_dir.is_dir():
+        raise ValueError("Izbrana pot ni mapa projekta.")
+    documents = [file for file in project_dir.iterdir() if file.is_file() and file.suffix.casefold() == PROJECT_EXTENSION] if project_dir.is_dir() else []
+    if len(documents) > 1:
+        raise ProjectSaveConflict("Mapa vsebuje več projektnih datotek BetonCheck.")
+    return documents[0] if documents else project_dir / "project.json"
 
 
 def project_file_revision(project_dir: Path) -> str | None:
@@ -199,9 +262,11 @@ def project_file_revision(project_dir: Path) -> str | None:
 
 def save_project(
     project_dir: Path, project: Project, *, expected_revision: str | None | Literal[False] = False,
+    recovered: bool = False,
 ) -> str:
     """Save atomically. None expects a new file, and False skips the revision check."""
-    destination = project_path(project_dir)
+    if isinstance(expected_revision, str) and not project_dir.is_dir():
+        raise ProjectSaveConflict("Projektna mapa ni več na prvotni lokaciji.")
     project_dir.mkdir(parents=True, exist_ok=True)
     lock = QLockFile(str(project_dir / ".project.lock"))
     if not lock.tryLock(0):
@@ -210,16 +275,50 @@ def save_project(
         raise ProjectSaveConflict("Projekt trenutno shranjuje drug proces. Poskusite znova.")
 
     try:
-        if expected_revision is not False and project_file_revision(project_dir) != expected_revision:
+        if (project_dir.parent / f".{project_dir.name}.betoncheck-transfer.lock").exists():
+            transfer_lock = project_transfer_lock(project_dir)
+            if not transfer_lock.tryLock(0):
+                raise ProjectSaveConflict("Projektna mapa je v postopku premika.")
+            transfer_lock.unlock()
+        current = project_path(project_dir)
+        original = current.read_bytes() if current.is_file() else None
+        actual_revision = sha256(original).hexdigest() if original is not None else None
+        if expected_revision is not False and actual_revision != expected_revision:
             raise ProjectSaveConflict(
                 "Datoteka projekta se je med urejanjem spremenila. "
                 "Svoje spremembe lahko shranite v drugo mapo z možnostjo Shrani kot."
             )
+        if original is not None:
+            if not recovered:
+                _read_project_payload(original)
+            _backup_revision(project_dir, original, valid=not recovered)
+        destination = project_dir / project_document_name(project.name)
+        if destination != current and destination.exists():
+            raise ProjectSaveConflict("Datoteka z novim nazivom že obstaja.")
+        # Rename the existing document before publishing the replacement. If the process
+        # stops between these operations, the last saved payload is still the sole document.
+        renamed = original is not None and destination.name != current.name
         updated_at = _now_iso()
         data = project.to_dict()
         data["modified_at"] = updated_at
-        revision = write_json_atomically(destination, data)
+        data["company_logo_path"] = _portable_asset(project_dir, project.company_logo_path)
+        data["attachments"] = [
+            _portable_asset(project_dir, entry) if isinstance(entry, str)
+            else {**entry, "path": _portable_asset(project_dir, entry["path"])}
+            if isinstance(entry, dict) and isinstance(entry.get("path"), str) else entry
+            for entry in project.attachments
+        ]
+        if renamed:
+            current.rename(destination)
+        try:
+            revision = write_json_atomically(destination, data)
+        except (OSError, ValueError):
+            if renamed:
+                destination.rename(current)
+            raise
         project.modified_at = updated_at
+        project.company_logo_path = data["company_logo_path"]
+        project.attachments = data["attachments"]
         return revision
     finally:
         lock.unlock()
@@ -227,6 +326,10 @@ def save_project(
 
 def write_json_atomically(destination: Path, data: Dict[str, Any]) -> str:
     payload = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+    return _write_bytes_atomically(destination, payload)
+
+
+def _write_bytes_atomically(destination: Path, payload: bytes) -> str:
     destination.parent.mkdir(parents=True, exist_ok=True)
     pending = None
     try:
@@ -245,10 +348,72 @@ def write_json_atomically(destination: Path, data: Dict[str, Any]) -> str:
     return sha256(payload).hexdigest()
 
 
+def _portable_asset(directory: Path, raw: str) -> str:
+    if not raw:
+        return raw
+    root = directory.resolve()
+    source = (root / raw).resolve()
+    if source.is_relative_to(root):
+        return source.relative_to(root).as_posix()
+    if not source.is_file():
+        return raw
+    payload = source.read_bytes()
+    stem = project_document_name(source.stem).removesuffix(PROJECT_EXTENSION)
+    suffix = source.suffix if re.fullmatch(r"\.[A-Za-z0-9]{1,12}", source.suffix) else ""
+    raw_target = Path("Priloge") / f"{stem}-{sha256(payload).hexdigest()[:16]}{suffix}"
+    target = root / raw_target
+    if target.exists() and target.read_bytes() != payload:
+        raise ProjectSaveConflict("V prilogah že obstaja druga datoteka z istim imenom.")
+    if not target.exists():
+        _write_bytes_atomically(target, payload)
+    return raw_target.as_posix()
+
+
 def load_project_snapshot(project_dir: Path) -> tuple[Project, str]:
     payload = project_path(project_dir).read_bytes()
-    project = Project.from_dict(json.loads(payload.decode("utf-8-sig")))
+    project = Project.from_dict(_read_project_payload(payload))
     return project, sha256(payload).hexdigest()
+
+
+def _read_project_payload(payload: bytes) -> dict:
+    data = json.loads(payload.decode("utf-8-sig"))
+    if not isinstance(data, dict) or not isinstance(data.get("name"), str) or not isinstance(data.get("tasks", []), list):
+        raise ValueError("Datoteka ne vsebuje veljavnega projekta BetonCheck.")
+    version = data.get("format_version", 0)
+    if type(version) is not int or not 0 <= version <= PROJECT_FORMAT_VERSION:
+        raise ValueError("Različica datoteke projekta ni podprta.")
+    return data
+
+
+def _backup_revision(directory: Path, payload: bytes, *, valid: bool):
+    backup_dir = directory / BACKUP_DIRECTORY
+    prefix = "revizija" if valid else "poskodovana"
+    target = backup_dir / f"{prefix}-{sha256(payload).hexdigest()}.bck"
+    if not target.is_file():
+        _write_bytes_atomically(target, payload)
+    copies = sorted(backup_dir.glob(f"{prefix}-*.bck"), key=lambda path: path.stat().st_mtime_ns, reverse=True)
+    for old in copies[MAX_PROJECT_BACKUPS:]:
+        old.unlink(missing_ok=True)
+
+
+def recover_project_snapshot(directory: Path) -> tuple[Project, str | None] | None:
+    """Read the newest valid backup, retaining the current file's conflict token."""
+    current_revision = project_file_revision(directory)
+    copies = sorted((directory / BACKUP_DIRECTORY).glob("revizija-*.bck"),
+                    key=lambda path: path.stat().st_mtime_ns, reverse=True)
+    for backup in copies:
+        try:
+            project, _ = load_project_snapshot(backup)
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        return project, current_revision
+    return None
+
+
+def backup_current_project(directory: Path):
+    payload = project_path(directory).read_bytes()
+    _read_project_payload(payload)
+    _backup_revision(directory, payload, valid=True)
 
 
 def load_project(project_dir: Path) -> Project:
