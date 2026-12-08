@@ -1,6 +1,8 @@
 """Save-dialog support for resolved output names and atomic writes."""
 
 from pathlib import Path
+from itertools import count
+from os.path import lexists
 from typing import Callable
 
 from PySide6.QtCore import QIODevice, QSaveFile
@@ -12,8 +14,19 @@ def export_label(value: str, limit: int = 70) -> str:
     return "".join(allowed)[:limit].strip(" -_")
 
 
-def choose_export_path(parent: QWidget, title: str, suggestion: str, extension: str, file_filter: str) -> Path | None:
-    filename, _ = QFileDialog.getSaveFileName(parent, title, suggestion, file_filter)
+def available_export_path(path: Path, *, reserved=()) -> Path:
+    if path not in reserved and not lexists(path):
+        return path
+    for edition in count(2):
+        candidate = path.with_stem(f"{path.stem}-{edition:02d}")
+        if candidate not in reserved and not lexists(candidate):
+            return candidate
+
+
+def choose_export_path(parent: QWidget, title: str, suggestion: str, extension: str, file_filter: str,
+                       *, allow_replacement: bool = True) -> Path | None:
+    options = QFileDialog.Option(0) if allow_replacement else QFileDialog.DontConfirmOverwrite
+    filename, _ = QFileDialog.getSaveFileName(parent, title, suggestion, file_filter, options=options)
     if not filename:
         return None
     path = Path(filename)
@@ -21,7 +34,7 @@ def choose_export_path(parent: QWidget, title: str, suggestion: str, extension: 
         return path
 
     path = path.with_suffix(extension)
-    if path.exists():
+    if allow_replacement and path.exists():
         answer = QMessageBox.question(
             parent, title, f'Datoteka »{path.name}« že obstaja. Jo zamenjam?',
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No,

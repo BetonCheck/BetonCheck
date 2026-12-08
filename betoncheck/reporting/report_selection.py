@@ -45,7 +45,9 @@ def prepare_report(project: dict, directory: Path, *, sketches: bool, detailed: 
                 omitted_pending += element["status"] in (*RECALCULABLE_STATUSES, UNSUPPORTED)
         if visible:
             included.append({**task, "elements": elements, "include_in_report": True,
-                             "report_level": report_level(options.get("level"), level)})
+                             "report_level": report_level(options.get("level"), level),
+                             "report_chapter_sketches": options.get("sketches"),
+                             "report_page_break_before": options.get("page_break_before") is True})
     logo = project.get("company_logo_path")
     return {
         **project, "tasks": included, "company_logo_path": str(directory / logo) if logo else "",

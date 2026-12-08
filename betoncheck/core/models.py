@@ -50,6 +50,10 @@ def _report_configuration(value) -> dict:
             options = {}
             if isinstance(chapter.get("level"), str):
                 options["level"] = chapter["level"]
+            if chapter.get("page_break_before") is True:
+                options["page_break_before"] = True
+            if isinstance(chapter.get("sketches"), bool):
+                options["sketches"] = chapter["sketches"]
             if isinstance(excluded := chapter.get("excluded_elements"), list):
                 options["excluded_elements"] = [element for element in excluded if isinstance(element, str)]
             settings["chapters"][key] = options

@@ -9,8 +9,8 @@ import shutil
 from typing import Optional
 from uuid import uuid4
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt, Signal, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QCursor, QGuiApplication, QIcon, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, QThreadPool, Qt, Signal, Slot, QTimer, QUrl
+from PySide6.QtGui import QAction, QActionGroup, QCursor, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -51,17 +51,20 @@ from betoncheck.core.models import (
     write_json_atomically,
 )
 from betoncheck.gui.batch_calculation import BatchCalculationDialog
+from betoncheck.gui.commands import bind_shortcut, menu_command
 from betoncheck.gui.concrete_check_widget import ConcreteCheckWidget
+from betoncheck.gui.drawing_workspace import DEFAULT_INSPECTOR_SHARE
 from betoncheck.gui.diagnostics_dialog import DiagnosticsDialog
-from betoncheck.gui.export_file import choose_export_path, export_label
+from betoncheck.gui.export_file import available_export_path, choose_export_path, export_label
+from betoncheck.gui.form_layout import configure_form, engineering_row
 from betoncheck.gui.results_overview import ResultsOverview, search_text
 from betoncheck.gui.shear_slab_widget import ShearSlabWidget
+from betoncheck.gui.table_layout import WrappedTreeLabels
 from betoncheck.gui.styling import UI_METRICS, apply_application_style
 from betoncheck.gui.window_layout import (
     AdaptiveRow, FrameResize, ProjectPage, TabActionSpace, WorkspaceTabs, fit_window, saved_bounds, size_dialog,
 )
 from betoncheck.gui.workspace_icons import brand_icon, task_icon, workspace_icon
-from betoncheck.reporting.pdf_report import build_project_report_pdf
 from betoncheck.reporting.report_selection import prepare_report
 from betoncheck.tasks.concrete_checks import ConcreteCheck
 from betoncheck.tasks.registry import all_tasks
@@ -299,6 +302,7 @@ class WorkspaceProject:
     fixed_tab_by_id: dict[str, int] = field(default_factory=dict)
     saved_data: dict = field(default_factory=dict)
     disk_revision: str | None = None
+    last_pdf: Path | None = None
 
     @property
     def dirty(self) -> bool:
@@ -324,12 +328,22 @@ class ProjectInfoWidget(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.NoFrame)
         document = QWidget()
-        form = QFormLayout(document)
-        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-        form.setContentsMargins(0, 0, 10, 0)
-        form.setHorizontalSpacing(14)
-        form.setVerticalSpacing(9)
+        sections = QVBoxLayout(document)
+        sections.setContentsMargins(0, 0, 10, 0)
+        sections.setSpacing(18)
+        identity, people = QWidget(), QWidget()
+        identity_form, people_form = QFormLayout(identity), QFormLayout(people)
+        form = QFormLayout()
+        for layout_form in (identity_form, people_form, form):
+            configure_form(layout_form)
+            layout_form.setContentsMargins(0, 0, 0, 0)
+        columns = AdaptiveRow(identity, people)
+        columns.box.setSpacing(20)
+        columns.box.setAlignment(identity, Qt.AlignTop)
+        columns.box.setAlignment(people, Qt.AlignTop)
+        sections.addWidget(columns)
+        sections.addLayout(form)
+        sections.addStretch()
 
         self.name_edit = QLineEdit(project.name)
         self.reference_edit = QLineEdit(project.reference)
@@ -338,24 +352,28 @@ class ProjectInfoWidget(QWidget):
         self.author_edit = QLineEdit(project.author)
         self.logo_edit = QLineEdit(project.company_logo_path)
         self.path_edit = QLineEdit(str(project_dir))
-        for label, edit in (
-            (tr("Naziv"), self.name_edit), (tr("Oznaka projekta"), self.reference_edit), (tr("Revizija"), self.revision_edit),
-            (tr("Naročnik"), self.client_edit), (tr("Pripravil"), self.author_edit),
+        for target, label, edit, width in (
+            (identity_form, "Naziv", self.name_edit, 310),
+            (identity_form, "Oznaka projekta", self.reference_edit, 180),
+            (identity_form, "Revizija", self.revision_edit, 110),
+            (people_form, "Naročnik", self.client_edit, 250),
+            (people_form, "Pripravil", self.author_edit, 250),
         ):
-            localize_row(form, label, edit)
+            engineering_row(target, label, edit, width=width)
 
         self.reference_edit.setMaxLength(120)
         localize(self.reference_edit, "npr. AB-2026-014", "setPlaceholderText")
         self.revision_edit.setMaxLength(60)
         localize(self.revision_edit, "npr. R01", "setPlaceholderText")
-        localize_row(form, "Logotip podjetja", self._browse_row(self.logo_edit, self._browse_logo_path))
+        engineering_row(form, "Logotip podjetja", self._browse_row(self.logo_edit, self._browse_logo_path), width=590)
 
         self.notes_edit = QPlainTextEdit(project.report_notes)
         localize(self.notes_edit, "npr. Obseg računa ali spremembe v tej reviziji", "setPlaceholderText")
         self.notes_edit.setMinimumHeight(78)
         self.notes_edit.setMaximumHeight(120)
-        localize_row(form, "Opombe v PDF-ju", self.notes_edit)
-        localize_row(form, "Mapa projekta", self._browse_row(self.path_edit, self._browse_project_path))
+        self.notes_edit.setMinimumWidth(160)
+        engineering_row(form, "Opombe v PDF-ju", self.notes_edit, width=590)
+        engineering_row(form, "Mapa projekta", self._browse_row(self.path_edit, self._browse_project_path), width=590)
 
         self.metadata_edits = {
             "name": self.name_edit, "reference": self.reference_edit, "revision": self.revision_edit,
@@ -380,6 +398,7 @@ class ProjectInfoWidget(QWidget):
 
     def _browse_row(self, edit: QLineEdit, browse) -> QWidget:
         row = QWidget()
+        row.setMaximumWidth(590)
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
@@ -559,8 +578,10 @@ class NewProjectDialog(QDialog):
 
         root = QVBoxLayout(self)
         form = QFormLayout()
+        configure_form(form)
 
         self.name_edit = QLineEdit()
+        self.name_edit.setMaximumWidth(330)
         localize(self.name_edit, "npr. Poslovna stavba", "setPlaceholderText")
         localize_row(form, "Naziv projekta", self.name_edit)
 
@@ -598,12 +619,15 @@ class MainWindow(QMainWindow):
         self.setWindowFlag(Qt.Window, True)
         self.setWindowTitle("BetonCheck")
         self.setWindowIcon(brand_icon())
+        self.setAcceptDrops(True)
         self._maximize_on_first_show = True
         self._startup_monitor_applied = False
         self.startup_monitor_id = "primary"
         self.window_layout: dict = {}
         self.navigator_width = 218
         self.inspector_width = 0
+        self.inspector_share = DEFAULT_INSPECTOR_SHARE
+        self.table_widths = {}
         self.report_pane_widths = (235, 190)
         self.navigator_visible = True
         self._startup_monitor_changed = False
@@ -612,8 +636,12 @@ class MainWindow(QMainWindow):
         self.include_report_sketches = True
         self.detailed_pdf_report = False
         self.recent_projects: list[Path] = []
+        self.last_session: list[dict] = []
+        self.last_active_project = ""
+        self._copied_control: TaskInstance | None = None
         self.ui_language = "sl"
         self._closing_application = False
+        self._report_exports: dict[Path, WorkspaceProject] = {}
         self._load_ui_settings()
         install_language(self.ui_language)
 
@@ -640,22 +668,26 @@ class MainWindow(QMainWindow):
         self.workspace_tabs.tabBar().setElideMode(Qt.ElideRight)
         self.workspace_tabs.setMovable(True)
         self.workspace_tabs.tabCloseRequested.connect(self.on_workspace_tab_close)
+        workspace_bar.setContextMenuPolicy(Qt.CustomContextMenu)
+        workspace_bar.customContextMenuRequested.connect(self._show_workspace_tab_context)
+        bind_shortcut(workspace_bar, "F2", lambda: self._begin_workspace_tab_inline_rename(workspace_bar.currentIndex()))
         self.workspace_tabs.tabBarDoubleClicked.connect(self.on_workspace_tab_double_click)
         self.new_project_pane_btn = QToolButton(self.workspace_tabs)
         self.new_project_pane_btn.setObjectName("panePlusButton")
         self.new_project_pane_btn.setCursor(Qt.PointingHandCursor)
         self.new_project_pane_btn.setIcon(workspace_icon("plus"))
         self.new_project_pane_btn.setIconSize(QSize(20, 20))
-        localize(self.new_project_pane_btn, "Nov ali obstoječi projekt", "setToolTip")
+        localize(self.new_project_pane_btn, "Levi klik odpre nov projekt. Desni klik odpre meni projektov.", "setToolTip")
         localize(self.new_project_pane_btn, "Nov ali obstoječi projekt", "setAccessibleName")
         self.project_tab_menu = QMenu(self.new_project_pane_btn)
         self.project_tab_menu.setObjectName("projectTabMenu")
         new_project_action = localize(self.project_tab_menu.addAction(workspace_icon("add"), ""), "Nov projekt")
-        new_project_action.triggered.connect(lambda: self.new_project_with_tasks((), show_dialog=True))
+        new_project_action.triggered.connect(self._new_project_from_tab_bar)
         open_project_action = localize(self.project_tab_menu.addAction(workspace_icon("open"), ""), "Odpri obstoječi projekt")
         open_project_action.triggered.connect(self.open_project)
-        self.new_project_pane_btn.setMenu(self.project_tab_menu)
-        self.new_project_pane_btn.setPopupMode(QToolButton.InstantPopup)
+        self.new_project_pane_btn.clicked.connect(self._new_project_from_tab_bar)
+        self.new_project_pane_btn.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.new_project_pane_btn.customContextMenuRequested.connect(self._show_project_tab_menu)
         self._plus_space = TabActionSpace(self.workspace_tabs)
         self.workspace_tabs.setCornerWidget(self._plus_space, Qt.TopRightCorner)
         self.dock_all_btn = QToolButton(self.app_menu_bar)
@@ -863,6 +895,8 @@ class MainWindow(QMainWindow):
         a_open_example = localize(QAction("", self), "Projektne predloge")
         a_open_example.triggered.connect(self.open_example)
         filem.addAction(a_open_example)
+        restore_session = menu_command(filem, "Obnovi zadnjo delovno sejo", self.restore_last_session)
+        filem.aboutToShow.connect(lambda: restore_session.setEnabled(bool(self.last_session)))
 
         a_save = localize(QAction("", self), "Shrani")
         a_save.setShortcut(QKeySequence.Save)
@@ -873,6 +907,28 @@ class MainWindow(QMainWindow):
         a_save_as.setShortcut(QKeySequence.SaveAs)
         a_save_as.triggered.connect(self.save_as)
         filem.addAction(a_save_as)
+
+        close_tab = localize(QAction("", self), "Zapri zavihek")
+        close_tab.setShortcut(QKeySequence("Ctrl+W"))
+        close_tab.triggered.connect(self._close_current_tab)
+        filem.addAction(close_tab)
+        for keys, direction in (("Ctrl+Tab", 1), ("Ctrl+Shift+Tab", -1)):
+            bind_shortcut(self, keys, lambda step=direction: self._cycle_project_tabs(step), context=Qt.WindowShortcut)
+        find = localize(QAction("", self), "Poišči v projektu")
+        find.setShortcut(QKeySequence.Find)
+        find.triggered.connect(lambda: self._find_workspace_element(self._current_workspace()))
+        filem.addAction(find)
+        report_menu = localize(filem.addMenu(""), "Poročilo PDF", "setTitle")
+        report_export = localize(QAction("", self), "Izvozi PDF")
+        report_export.setShortcut(QKeySequence("Ctrl+Shift+P"))
+        report_export.triggered.connect(lambda: self.export_workspace_report(self._current_workspace()))
+        self.addAction(report_export)
+        report_menu.addAction(report_export)
+        self.workspace_tabs.currentChanged.connect(lambda _: report_export.setEnabled(self._current_workspace() is not None))
+        report_export.setEnabled(self._current_workspace() is not None)
+        last_pdf = menu_command(report_menu, "Odpri zadnje poročilo", lambda: self._open_last_pdf(self._current_workspace()))
+        folder = menu_command(report_menu, "Odpri mapo zadnjega poročila", lambda: self._open_last_pdf(self._current_workspace(), folder=True))
+        report_menu.aboutToShow.connect(lambda: self._update_report_menu(report_export, last_pdf, folder))
 
         filem.addSeparator()
 
@@ -1004,6 +1060,10 @@ class MainWindow(QMainWindow):
         recent = data.get("recent_projects")
         if isinstance(recent, list):
             self.recent_projects = [Path(path) for path in recent if isinstance(path, str) and path][:10]
+        if isinstance(session := data.get("last_session"), list):
+            self.last_session = [record for record in session if isinstance(record, dict) and isinstance(record.get("path"), str)]
+        if isinstance(active := data.get("last_active_project"), str):
+            self.last_active_project = active
         monitor_id = data.get("startup_monitor")
         if isinstance(monitor_id, str) and monitor_id.strip():
             self.startup_monitor_id = monitor_id
@@ -1016,6 +1076,10 @@ class MainWindow(QMainWindow):
         inspector_width = data.get("inspector_width")
         if type(inspector_width) is int and 250 <= inspector_width <= 1600:
             self.inspector_width = inspector_width
+        if type(share := data.get("inspector_share")) in (int, float) and 0.1 <= share <= 0.95:
+            self.inspector_share = float(share)
+        if isinstance(width_settings := data.get("table_widths"), dict):
+            self.table_widths = width_settings
         widths = data.get("report_pane_widths")
         if isinstance(widths, list) and len(widths) == 2 and all(type(width) is int and 100 <= width <= 1600 for width in widths):
             self.report_pane_widths = tuple(widths)
@@ -1035,10 +1099,14 @@ class MainWindow(QMainWindow):
             "include_report_sketches": self.include_report_sketches,
             "detailed_pdf_report": self.detailed_pdf_report,
             "recent_projects": [str(path) for path in self.recent_projects],
+            "last_session": self.last_session,
+            "last_active_project": self.last_active_project,
             "language": self.ui_language,
             "window_layout": self.window_layout,
             "navigator_width": self.navigator_width,
             "inspector_width": self.inspector_width,
+            "inspector_share": self.inspector_share,
+            "table_widths": self.table_widths,
             "report_pane_widths": list(self.report_pane_widths),
             "navigator_visible": self.navigator_visible,
         }
@@ -1303,7 +1371,9 @@ class MainWindow(QMainWindow):
         tree.setObjectName("projectTree")
         tree.setHeaderLabels([tr("Projekt")])
         tree.setHeaderHidden(True)
+        tree.header().setStretchLastSection(True)
         tree.setIndentation(14)
+        WrappedTreeLabels(tree)
         tree.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         tree.setContextMenuPolicy(Qt.CustomContextMenu)
         tree.itemSelectionChanged.connect(self.on_tree_select)
@@ -1324,9 +1394,10 @@ class MainWindow(QMainWindow):
                 page, tree.currentItem(), control_options.mapToGlobal(control_options.rect().bottomLeft())
             )
         )
-        rename_shortcut = QShortcut(QKeySequence(Qt.Key_F2), tree)
-        rename_shortcut.setContext(Qt.WidgetShortcut)
-        rename_shortcut.activated.connect(lambda: self._rename_selected_control(page, tree.currentItem()))
+        bind_shortcut(tree, "F2", lambda: self._rename_selected_control(page, tree.currentItem()))
+        bind_shortcut(tree, "Delete", lambda: self._act_on_selected_control(page, self._remove_control))
+        bind_shortcut(tree, "Ctrl+C", lambda: self._act_on_selected_control(page, self._copy_control))
+        bind_shortcut(tree, "Ctrl+V", lambda: self._paste_control(self._workspace_for_tab(page)))
 
         left.setMinimumWidth(158)
         splitter.addWidget(left)
@@ -1399,6 +1470,8 @@ class MainWindow(QMainWindow):
         self._update_workspace_tab_mobility()
 
     def on_workspace_tab_close(self, index: int):
+        if not 0 <= index < self.workspace_tabs.count():
+            return
         widget = self.workspace_tabs.widget(index)
         if widget is self.start_tab:
             self.show_start_tab_action.setChecked(False)
@@ -1413,18 +1486,176 @@ class MainWindow(QMainWindow):
         self._position_tabbar_buttons()
         self._update_workspace_tab_mobility()
 
+    def _close_current_tab(self):
+        if not self._close_focused_task_tab(self._current_workspace()):
+            self.on_workspace_tab_close(self.workspace_tabs.currentIndex())
+
+    def _close_focused_task_tab(self, ws):
+        focus = QApplication.focusWidget()
+        if ws and focus and (focus is ws.ui.task_tabs or ws.ui.task_tabs.isAncestorOf(focus)):
+            if ws.ui.task_tabs.currentIndex() >= 0:
+                self._close_task_tab(ws, ws.ui.task_tabs.currentIndex())
+                return True
+        return False
+
+    def _cycle_project_tabs(self, direction):
+        tabs = self.workspace_tabs
+        if tabs.count() > 1:
+            tabs.setCurrentIndex((tabs.currentIndex() + direction) % tabs.count())
+
+    def _find_workspace_element(self, ws):
+        if ws:
+            self.open_fixed_page("results_overview", ws)
+            overview = ws.ui.task_tabs.currentWidget()
+            if isinstance(overview, ResultsOverview):
+                overview.search.setFocus()
+                overview.search.selectAll()
+
+    def _workspace_tab_context(self, tab):
+        ws = self._workspace_for_tab(tab)
+        menu = QMenu(self.workspace_tabs)
+        menu.setObjectName("projectTabMenu")
+        menu_command(menu, "Nov projekt", self._new_project_from_tab_bar, icon=workspace_icon("add"), keys="Ctrl+N")
+        menu_command(menu, "Odpri projekt …", self.open_project, icon=workspace_icon("open"), keys="Ctrl+O")
+        if ws is not None:
+            menu.addSeparator()
+            menu_command(menu, "Zapri", lambda: self.on_workspace_tab_close(self.workspace_tabs.indexOf(tab)))
+            menu.addSeparator()
+            menu_command(menu, "Shrani", lambda: self._save_workspace(ws), icon=workspace_icon("save"), keys="Ctrl+S")
+            menu_command(menu, "Shrani kot …", lambda: self._save_workspace_as(ws), keys="Ctrl+Shift+S")
+            menu.addSeparator()
+            menu_command(menu, "Odpri mapo projekta", lambda: self._open_local_path(ws.project_dir))
+            menu_command(menu, "Kopiraj celotno pot projekta", lambda: self._copy_project_path(ws))
+        return menu
+
+    def _show_workspace_tab_context(self, position):
+        bar = self.workspace_tabs.tabBar()
+        tab = self.workspace_tabs.widget(bar.tabAt(position))
+        if tab is not None:
+            menu = self._workspace_tab_context(tab)
+            menu.exec(bar.mapToGlobal(position))
+            menu.deleteLater()
+
+    def _open_local_path(self, path):
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+            self.statusBar().showMessage(tr("Poti ni mogoče odpreti."), 5000)
+
+    def _copy_project_path(self, ws):
+        QApplication.clipboard().setText(str(ws.project_dir.resolve() / "project.json"))
+        self.statusBar().showMessage(tr("Pot projekta je kopirana."), 4000)
+
+    def _update_report_menu(self, export, last_pdf, folder):
+        ws = self._current_workspace()
+        path = ws.last_pdf if ws else None
+        export.setEnabled(ws is not None)
+        last_pdf.setEnabled(bool(path and path.is_file()))
+        folder.setEnabled(bool(path and path.parent.is_dir()))
+
+    def _open_last_pdf(self, ws, *, folder=False):
+        if ws and ws.last_pdf:
+            self._open_local_path(ws.last_pdf.parent if folder else ws.last_pdf)
+
     def closeEvent(self, event):
+        if self._report_exports:
+            self.statusBar().showMessage(tr("Počakajte, da se izvoz PDF-ja zaključi."), 6000)
+            event.ignore()
+            return
         for ws in list(self.workspace_projects.values()):
             if not self._confirm_close(ws):
                 event.ignore()
                 return
         self._closing_application = True
+        self._remember_session()
         bounds = self.normalGeometry() if self.isMaximized() or self.isMinimized() else self.geometry()
         if bounds.isValid() and not self._startup_monitor_changed:
             self.window_layout["bounds"] = list(bounds.getRect())
         self.window_layout["maximized"] = bool(self.windowState() & Qt.WindowMaximized)
         self._save_ui_settings()
         event.accept()
+
+    @staticmethod
+    def _dropped_project_paths(event):
+        paths = []
+        for url in event.mimeData().urls():
+            if not url.isLocalFile():
+                continue
+            path = Path(url.toLocalFile())
+            if path.name.casefold() == "project.json":
+                path = path.parent
+            if (path / "project.json").is_file() and path not in paths:
+                paths.append(path)
+        return paths
+
+    def dragEnterEvent(self, event):
+        if self._dropped_project_paths(event):
+            event.setDropAction(Qt.CopyAction)
+            event.accept()
+        else:
+            super().dragEnterEvent(event)
+
+    def dropEvent(self, event):
+        paths = self._dropped_project_paths(event)
+        if paths:
+            for path in paths:
+                self._open_project_path(path)
+            event.setDropAction(Qt.CopyAction)
+            event.accept()
+        else:
+            super().dropEvent(event)
+
+    @staticmethod
+    def _session_tab_key(page):
+        if page is not None:
+            return page.property("task_id") or page.property("fixed_id")
+        return None
+
+    def _remember_session(self):
+        pages = [self.workspace_tabs.widget(index) for index in range(self.workspace_tabs.count())]
+        pages.extend(self.detached_workspace_tabs)
+        session = []
+        for page in pages:
+            ws = self._workspace_for_tab(page)
+            if ws is None:
+                continue
+            tabs = ws.ui.task_tabs
+            session.append({
+                "path": str(ws.project_dir),
+                "tabs": [self._session_tab_key(tabs.widget(index)) for index in range(tabs.count())],
+                "active": self._session_tab_key(tabs.currentWidget()),
+            })
+        if session:
+            self.last_session = session
+            active = self._current_workspace()
+            self.last_active_project = str(active.project_dir) if active else ""
+
+    def restore_last_session(self):
+        skipped = 0
+        fixed_pages = {"project_info", "results_overview", "report_editor"}
+        for record in self.last_session:
+            path = Path(record["path"])
+            if not self._open_project_path(path, quiet=True):
+                skipped += 1
+                continue
+            ws = self._workspace_for_tab(self._find_open_project_tab_by_dir(path))
+            tabs = record.get("tabs")
+            if not isinstance(tabs, list):
+                continue
+            for key in tabs:
+                if not isinstance(key, str):
+                    continue
+                if key in fixed_pages:
+                    self.open_fixed_page(key, ws)
+                else:
+                    self.open_task(key, ws)
+            active = record.get("active")
+            for index in range(ws.ui.task_tabs.count()):
+                if self._session_tab_key(ws.ui.task_tabs.widget(index)) == active:
+                    ws.ui.task_tabs.setCurrentIndex(index)
+                    break
+        if self.last_active_project:
+            self._activate_open_project(Path(self.last_active_project))
+        if skipped:
+            self.statusBar().showMessage(tr("Pri obnovi seje ni bilo mogoče odpreti projektov: {count}.", count=skipped), 6000)
 
     def on_workspace_tab_detach_requested(self, index: int, global_pos: QPoint, grab_offset: QPoint):
         if self.workspace_tabs.count() <= 1:
@@ -1460,6 +1691,9 @@ class MainWindow(QMainWindow):
         shortcut.activated.connect(lambda: self._save_workspace(ws))
         copy_shortcut = QShortcut(QKeySequence.SaveAs, detached)
         copy_shortcut.activated.connect(lambda: self._save_workspace_as(ws, detached))
+        bind_shortcut(detached, "Ctrl+F", lambda: self._find_workspace_element(ws), context=Qt.WindowShortcut)
+        bind_shortcut(detached, "Ctrl+Shift+P", lambda: self.export_workspace_report(ws), context=Qt.WindowShortcut)
+        bind_shortcut(detached, "Ctrl+W", lambda: self._close_focused_task_tab(ws) or detached.close(), context=Qt.WindowShortcut)
         detached.dock_requested.connect(self.reattach_workspace_tab)
         detached.close_requested.connect(self.close_detached_workspace_tab)
         if global_pos is not None:
@@ -1551,7 +1785,14 @@ class MainWindow(QMainWindow):
         self._update_task_tab_mobility(ws)
 
     def new_project(self):
-        self.new_project_with_tasks(())
+        self._new_project_from_tab_bar()
+
+    def _new_project_from_tab_bar(self):
+        self.new_project_with_tasks((), show_dialog=True)
+
+    def _show_project_tab_menu(self, _position):
+        anchor = self.new_project_pane_btn.rect().bottomLeft() + QPoint(0, 1)
+        self.project_tab_menu.popup(self.new_project_pane_btn.mapToGlobal(anchor))
 
     def new_project_with_tasks(self, task_ids, *, show_dialog=False):
         if self.default_project_root is not None and not show_dialog:
@@ -1638,20 +1879,23 @@ class MainWindow(QMainWindow):
         if idx >= 0:
             self.workspace_tabs.setCurrentIndex(idx)
 
-    def _open_project_path(self, project_path: Path):
-        if self._activate_open_project(project_path):
-            return
+    def _open_project_path(self, project_path: Path, *, quiet=False):
         try:
+            if self._activate_open_project(project_path):
+                return True
             project, revision = load_project_snapshot(project_path)
         except FileNotFoundError:
-            QMessageBox.warning(self, "BetonCheck", tr("Izbrana mapa ne vsebuje projekta BetonCheck."))
-            return
+            if not quiet:
+                QMessageBox.warning(self, "BetonCheck", tr("Izbrana mapa ne vsebuje projekta BetonCheck."))
+            return False
         except Exception as ex:
-            QMessageBox.critical(self, "Error", tr(f"Projekta ni mogoče odpreti. {ex}"))
-            return
+            if not quiet:
+                QMessageBox.critical(self, "BetonCheck", tr(f"Projekta ni mogoče odpreti. {ex}"))
+            return False
 
         self._push_recent_project(project_path)
         self.open_project_in_workspace(project_path, project, revision)
+        return True
 
     def _push_recent_project(self, p: Path):
         p = p.resolve()
@@ -1697,7 +1941,7 @@ class MainWindow(QMainWindow):
         ws.ui.save_state.style().polish(ws.ui.save_state)
         for tab, workspace in self.workspace_projects.items():
             if workspace is ws:
-                title = f"{name} •" if dirty else name
+                title = f"{name} *" if dirty else name
                 index = self.workspace_tabs.indexOf(tab)
                 if index >= 0:
                     self.workspace_tabs.setTabText(index, title)
@@ -1823,21 +2067,47 @@ class MainWindow(QMainWindow):
         return next((task for task in ws.project.tasks if task.id == task_id), None) if kind == "task" else None
 
     def _show_control_menu(self, page: QWidget, item: QTreeWidgetItem | None, position: QPoint):
-        task = self._control_for_tree_item(page, item)
-        if task is None:
-            return
+        menu = self._control_menu(page, item)
+        if menu is not None:
+            menu.exec(position)
+            menu.deleteLater()
+
+    def _control_menu(self, page, item):
         ws = self._workspace_for_tab(page)
+        if ws is None:
+            return None
+        task = self._control_for_tree_item(page, item)
         menu = QMenu(page)
-        localize(menu.addAction("", lambda: self._rename_control(ws, task)), "Preimenuj …")
-        localize(menu.addAction("", lambda: self._duplicate_control(ws, task)), "Kopiraj vhodne podatke")
-        include = localize(menu.addAction(""), "Vključi v poročilo PDF")
-        include.setCheckable(True)
-        include.setChecked(task.include_in_report)
-        include.toggled.connect(lambda checked: self._set_control_inclusion(ws, task, checked))
+        if task is not None:
+            menu_command(menu, "Odpri", lambda: self.open_task(task.id, ws))
+            menu_command(menu, "Preimenuj …", lambda: self._rename_control(ws, task), keys="F2")
+            menu_command(menu, "Podvoji vhodne podatke", lambda: self._duplicate_control(ws, task))
+            menu_command(menu, "Kopiraj kontrolo", lambda: self._copy_control(ws, task), keys="Ctrl+C")
+        menu_command(menu, "Prilepi kontrolo", lambda: self._paste_control(ws), keys="Ctrl+V", enabled=self._copied_control is not None)
+        menu_command(menu, "Dodaj kontrolo", lambda: self._add_workspace_task(ws))
         menu.addSeparator()
-        localize(menu.addAction("", lambda: self._remove_control(ws, task)), "Odstrani kontrolo …")
-        menu.exec(position)
-        menu.deleteLater()
+        if task is not None:
+            row = ws.project.tasks.index(task)
+            menu_command(menu, "Preračunaj elemente kontrole", lambda: self._recalculate_control(ws, task),
+                         enabled=bool(task.elements) and task.definition_id in all_tasks())
+            move = localize(menu.addMenu(""), "Premakni", "setTitle")
+            menu_command(move, "Premakni navzgor", lambda: self._move_control(ws, task, -1), enabled=row > 0)
+            menu_command(move, "Premakni navzdol", lambda: self._move_control(ws, task, 1), enabled=row + 1 < len(ws.project.tasks))
+            include = localize(menu.addAction(""), "Vključi v poročilo PDF")
+            include.setCheckable(True)
+            include.setChecked(task.include_in_report)
+            include.toggled.connect(lambda checked: self._set_control_inclusion(ws, task, checked))
+            menu_command(menu, "Odstrani kontrolo …", lambda: self._remove_control(ws, task), keys="Delete")
+        else:
+            menu_command(menu, "Razširi drevo", ws.ui.tree.expandAll)
+            menu_command(menu, "Strni drevo", ws.ui.tree.collapseAll)
+            menu_command(menu, "Uredi poročilo", lambda: self.open_fixed_page("report_editor", ws))
+        return menu
+
+    def _act_on_selected_control(self, page, command):
+        ws = self._workspace_for_tab(page)
+        if ws and (task := self._control_for_tree_item(page, ws.ui.tree.currentItem())):
+            command(ws, task)
 
     def _rename_selected_control(self, page: QWidget, item: QTreeWidgetItem | None):
         if (task := self._control_for_tree_item(page, item)) is not None:
@@ -1861,21 +2131,44 @@ class MainWindow(QMainWindow):
         self.refresh_tree(ws)
         self._refresh_workspace_status(ws)
 
-    def _duplicate_control(self, ws: WorkspaceProject, source: TaskInstance):
-        task = TaskInstance(
+    @staticmethod
+    def _control_input_copy(source, title):
+        return TaskInstance(
             definition_id=source.definition_id,
-            title=self._unique_control_title(ws, f"{source.title} · kopija"),
+            title=title,
             include_in_report=source.include_in_report,
             elements=[
                 Element(name=element.name, inputs=deepcopy(element.inputs), chosen_reinf=deepcopy(element.chosen_reinf))
                 for element in source.elements
             ],
         )
-        index = ws.project.tasks.index(source)
-        ws.project.tasks.insert(index + 1, task)
+
+    def _duplicate_control(self, ws: WorkspaceProject, source: TaskInstance):
+        title = self._unique_control_title(ws, tr("{title} · kopija", title=source.title))
+        self._insert_control(ws, self._control_input_copy(source, title), ws.project.tasks.index(source) + 1)
+
+    def _copy_control(self, ws, task):
+        self._copied_control = self._control_input_copy(task, task.title)
+        self._report_export_window(ws).statusBar().showMessage(tr("Kontrola je kopirana."), 4000)
+
+    def _paste_control(self, ws):
+        if ws is not None and self._copied_control is not None:
+            title = self._unique_control_title(ws, self._copied_control.title)
+            self._insert_control(ws, self._control_input_copy(self._copied_control, title), len(ws.project.tasks))
+
+    def _insert_control(self, ws, task, index):
+        ws.project.tasks.insert(index, task)
         self.refresh_tree(ws)
         self.open_task(task.id, ws)
         self._refresh_workspace_status(ws)
+
+    def _move_control(self, ws, task, direction):
+        tasks = ws.project.tasks
+        row = tasks.index(task)
+        if 0 <= row + direction < len(tasks):
+            tasks.insert(row + direction, tasks.pop(row))
+            self.refresh_tree(ws)
+            self._refresh_workspace_status(ws)
 
     def _set_control_inclusion(self, ws: WorkspaceProject, task: TaskInstance, checked: bool):
         task.include_in_report = checked
@@ -1886,6 +2179,22 @@ class MainWindow(QMainWindow):
             if isinstance(editor, (ConcreteCheckWidget, ShearSlabWidget)):
                 editor.report_checkbox.setChecked(checked)
         self._refresh_workspace_status(ws)
+
+    def _publish_selection(self, ws, task, element, *, sketches=False):
+        from betoncheck.reporting.report_selection import report_level
+
+        config = ws.project.report_configuration
+        chapter = config.setdefault("chapters", {}).setdefault(task.id, {})
+        excluded = chapter.get("excluded_elements", [])
+        if element.id in excluded:
+            chapter["excluded_elements"] = [key for key in excluded if key != element.id]
+        default = "detailed" if self.detailed_pdf_report else "standard"
+        if report_level(chapter.get("level"), report_level(config.get("level"), default)) == "summary":
+            chapter["level"] = "standard"
+        if sketches:
+            chapter["sketches"] = True
+        self._set_control_inclusion(ws, task, True)
+        self._report_export_window(ws).statusBar().showMessage(tr("Izbor je vključen v poročilo."), 4500)
 
     def _remove_control(self, ws: WorkspaceProject, task: TaskInstance):
         dialog = QMessageBox(ws.ui.tree)
@@ -2098,6 +2407,7 @@ class MainWindow(QMainWindow):
             tab_title, icon = "Podatki o projektu", "navigator"
         elif fixed_id == "results_overview":
             w = ResultsOverview(ws.project)
+            self._configure_result_columns(w, "overview")
             w.open_element.connect(lambda task_id, element_id: self.open_result(task_id, element_id, ws))
             w.open_warning.connect(lambda task_id, element_id: self.open_result(task_id, element_id, ws, inspect=True))
             w.export_requested.connect(lambda: self.export_workspace_report(ws))
@@ -2126,7 +2436,10 @@ class MainWindow(QMainWindow):
         ws.ui.task_tabs.setCurrentIndex(idx)
         self._update_task_tab_mobility(ws)
 
-    def _calculate_pending(self, ws: WorkspaceProject, overview: ResultsOverview, selected: list[tuple[str, str]]):
+    def _recalculate_control(self, ws, task):
+        self._calculate_pending(ws, ws.ui.tree, [(task.id, item.id) for item in task.elements], recalculate=True)
+
+    def _calculate_pending(self, ws: WorkspaceProject, parent: QWidget, selected: list[tuple[str, str]], *, recalculate=False):
         from betoncheck.core.calculation import current_status
         from betoncheck.core.models import RECALCULABLE_STATUSES
 
@@ -2135,12 +2448,13 @@ class MainWindow(QMainWindow):
         pending = [
             (task, element) for task in ws.project.tasks for element in task.elements
             if (task.id, element.id) in selected_ids
-            and current_status(definitions.get(task.definition_id), element) in RECALCULABLE_STATUSES
+            and task.definition_id in definitions
+            and (recalculate or current_status(definitions[task.definition_id], element) in RECALCULABLE_STATUSES)
         ]
         if not pending:
             return
 
-        dialog = BatchCalculationDialog(pending, overview)
+        dialog = BatchCalculationDialog(pending, parent)
         dialog.start()
         self._rebuild_task_tab_index(ws)
         for task_id in dialog.completed_task_ids:
@@ -2150,20 +2464,24 @@ class MainWindow(QMainWindow):
                 if isinstance(editor, (ConcreteCheckWidget, ShearSlabWidget)):
                     editor.sync_results()
         self._refresh_workspace_status(ws)
-        overview.refresh()
+        if isinstance(parent, ResultsOverview):
+            parent.refresh()
 
         completed = dialog.processed - len(dialog.errors)
         remaining = len(pending) - dialog.processed
-        summary = tr(f"Izračunanih: {completed}\nZ napako: {len(dialog.errors)}\nPreostalih: {remaining}")
-        result = QMessageBox(overview)
-        localize(result, "Rezultat skupinskega izračuna", "setWindowTitle")
-        result.setIcon(QMessageBox.Warning if dialog.errors else QMessageBox.Information)
-        result.setTextFormat(Qt.PlainText)
-        result.setText(summary)
+        summary = tr("Izračunanih: {completed} · Z napako: {errors} · Preostalih: {remaining}",
+                     completed=completed, errors=len(dialog.errors), remaining=remaining)
         if dialog.errors:
+            result = QMessageBox(parent)
+            localize(result, "Rezultat skupinskega izračuna", "setWindowTitle")
+            result.setIcon(QMessageBox.Warning)
+            result.setTextFormat(Qt.PlainText)
+            result.setText(summary)
             result.setDetailedText("\n\n".join(dialog.errors))
-        result.exec()
-        result.deleteLater()
+            result.exec()
+            result.deleteLater()
+        else:
+            self._report_export_window(ws).statusBar().showMessage(summary, 6000)
         dialog.deleteLater()
 
     def open_result(self, task_id: str, element_id: str, ws: WorkspaceProject, *, inspect=False):
@@ -2210,20 +2528,34 @@ class MainWindow(QMainWindow):
 
         if isinstance(w, (ConcreteCheckWidget, ShearSlabWidget)):
             w.changed.connect(lambda: self._refresh_workspace_status(ws))
-            w.drawing_workspace.inspector_width = self.inspector_width
-            w.drawing_workspace.inspector_width_changed.connect(lambda width: setattr(self, "inspector_width", width))
+            w.drawing_workspace.inspector_share = self.inspector_share
+            w.drawing_workspace.inspector_share_changed.connect(lambda share: setattr(self, "inspector_share", share))
+            if isinstance(w, ConcreteCheckWidget):
+                self._configure_result_columns(w, "calculation")
+            w.publish_selection = lambda element: self._publish_selection(ws, ti, element)
+            if w.visualization is not None:
+                w.visualization.add_to_report = lambda element: self._publish_selection(ws, ti, element, sketches=True)
         idx = localize_tab(ws.ui.task_tabs, w, ti.title, task_icon(ti.definition_id))
         ws.ui.task_tabs.widget(idx).setProperty("task_id", task_instance_id)
         ws.task_tab_by_id[task_instance_id] = idx
         ws.ui.task_tabs.setCurrentIndex(idx)
         self._update_task_tab_mobility(ws)
 
+    def _configure_result_columns(self, view, key):
+        columns = view.result_columns
+        columns.load_preferences(self.table_widths.get(key))
+        columns.preferences_changed.connect(lambda widths: self.table_widths.__setitem__(key, widths))
+
     def on_task_tab_close(self, index: int):
         task_tabs = self.sender()
         if not isinstance(task_tabs, QTabWidget):
             return
         ws = self._workspace_for_task_tabs(task_tabs)
-        if not ws:
+        if ws:
+            self._close_task_tab(ws, index)
+
+    def _close_task_tab(self, ws, index):
+        if not 0 <= index < ws.ui.task_tabs.count():
             return
 
         widget = ws.ui.task_tabs.widget(index)
@@ -2373,29 +2705,74 @@ class MainWindow(QMainWindow):
         self.export_workspace_report(ws)
 
     def export_workspace_report(self, ws: WorkspaceProject | None):
+        from betoncheck.gui.report_editor import ExportWorker
+
         if ws is None:
             return
-        report_parts = ["Porocilo-BetonCheck", export_label(ws.project.reference), export_label(ws.project.revision, 40)]
+        report_parts = ["Porocilo-BetonCheck", export_label(ws.project.reference) or export_label(ws.project.name),
+                        export_label(ws.project.revision, 40)]
         filename = "-".join(filter(None, report_parts)) + ".pdf"
-        out = choose_export_path(ws.ui.tree, tr("Shrani PDF-poročilo"), str(ws.project_dir / filename),
-                                 ".pdf", "PDF (*.pdf)")
+        directory = ws.project_dir / "Poročila"
+        try:
+            directory.mkdir(exist_ok=True)
+        except OSError:
+            directory = ws.project_dir
+            self._report_export_window(ws).statusBar().showMessage(
+                tr("Podmape Poročila ni mogoče ustvariti. Izberite drugo mesto za izvoz."), 6000)
+        suggestion = available_export_path(directory.resolve() / filename, reserved=self._report_exports)
+        out = choose_export_path(ws.ui.tree, tr("Shrani PDF-poročilo"), str(suggestion),
+                                 ".pdf", "PDF (*.pdf)", allow_replacement=False)
         if out is None:
             return
+        try:
+            out = out.resolve()
+        except OSError as error:
+            QMessageBox.critical(self, tr("Izvoz PDF-ja"), tr(f"Izvoz PDF-ja ni uspel.\n{error}"))
+            return
+        if out in self._report_exports:
+            self._report_export_window(ws).statusBar().showMessage(tr("Na to mesto že poteka izvoz PDF-ja."), 6000)
+            return
+        out = available_export_path(out, reserved=self._report_exports)
 
         if not self._save_workspace(ws):
             return
         try:
             report_project = prepare_report(ws.project.to_dict(), ws.project_dir,
                                             sketches=self.include_report_sketches, detailed=self.detailed_pdf_report)
-            build_project_report_pdf(out, report_project, include_sketches=report_project["report_sketches"])
-            QMessageBox.information(self, "BetonCheck", tr("PDF-poročilo je shranjeno."))
-        except PermissionError:
+        except (OSError, ValueError, TypeError) as error:
+            QMessageBox.critical(self, tr("Izvoz PDF-ja"), tr(f"Izvoz PDF-ja ni uspel.\n{error}"))
+            return
+        worker = ExportWorker(out, deepcopy(report_project))
+        self._report_exports[out] = ws
+        self._report_export_window(ws).statusBar().showMessage(tr("Izvoz PDF-ja poteka …"))
+        worker.signals.finished.connect(self._report_export_finished, Qt.QueuedConnection)
+        QThreadPool.globalInstance().start(worker)
+
+    def _report_export_window(self, ws):
+        for tab, workspace in self.workspace_projects.items():
+            if workspace is ws:
+                return self.detached_workspace_tabs.get(tab, self)
+        return self
+
+    @Slot(object, object)
+    def _report_export_finished(self, path, error):
+        ws = self._report_exports.pop(path)
+        window = self._report_export_window(ws)
+        if error is None:
+            ws.last_pdf = path
+            window.statusBar().showMessage(tr("PDF-poročilo je shranjeno kot {filename}.", filename=path.name), 8000)
+            return
+        window.statusBar().clearMessage()
+        if isinstance(error, FileExistsError):
+            QMessageBox.warning(window, tr("Izvoz PDF-ja"),
+                                tr("Na izbranem mestu je med izvozom nastala datoteka. Ponovite izvoz z novim imenom."))
+        elif isinstance(error, PermissionError):
             QMessageBox.critical(
-                self, tr("Izvoz PDF-ja"),
+                window, tr("Izvoz PDF-ja"),
                 tr("PDF-ja ni mogoče zapisati. Zaprite datoteko, če je odprta, ali izberite drugo ime oziroma mapo."),
             )
-        except Exception as ex:
-            QMessageBox.critical(self, tr("Izvoz PDF-ja"), tr(f"Izvoz PDF-ja ni uspel.\n{ex}"))
+        else:
+            QMessageBox.critical(window, tr("Izvoz PDF-ja"), tr(f"Izvoz PDF-ja ni uspel.\n{error}"))
 
 
 

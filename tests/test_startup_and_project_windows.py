@@ -11,7 +11,9 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, QPushButton, QToolButton, QWidget
+from PySide6.QtGui import QContextMenuEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, QPushButton, QWidget
 
 from betoncheck.core.models import Project, TaskInstance, save_project
 from betoncheck.gui.main_window import MainWindow
@@ -138,15 +140,24 @@ class ProjectWindowsTests(TestCase):
         window._startup_monitor_applied = True
         window._maximize_on_first_show = False
         window.show()
-        self.assertEqual(window.new_project_pane_btn.popupMode(), QToolButton.InstantPopup)
+        button = window.new_project_pane_btn
+        self.assertIn("Desni klik", button.toolTip())
         new, open_existing = window.project_tab_menu.actions()
         self.assertEqual([new.text(), open_existing.text()], ["Nov projekt", "Odpri obstoječi projekt"])
         with patch("betoncheck.gui.main_window.NewProjectDialog") as factory:
             dialog = factory.return_value
             dialog.exec.return_value = QDialog.Rejected
-            new.trigger()
+            QTest.mouseClick(button, Qt.LeftButton)
             dialog.exec.assert_called_once()
             dialog.path_edit.setText.assert_called_once_with(str(self.directory))
+            self.assertFalse(window.project_tab_menu.isVisible())
+            position = button.rect().center()
+            QApplication.sendEvent(button, QContextMenuEvent(QContextMenuEvent.Mouse, position, button.mapToGlobal(position)))
+            self.assertTrue(window.project_tab_menu.isVisible())
+            dialog.exec.assert_called_once()
+            window.project_tab_menu.hide()
+            new.trigger()
+            self.assertEqual(dialog.exec.call_count, 2)
 
         first, second = (self.directory / name for name in ("A", "B"))
         project = Project(name="A", tasks=[TaskInstance(definition_id="sls_rect", title="Prerez A")])
@@ -184,3 +195,4 @@ class ProjectWindowsTests(TestCase):
 
         window.set_interface_language("en")
         self.assertEqual([new.text(), open_existing.text()], ["New project", "Open existing project"])
+        self.assertIn("Right-click", button.toolTip())

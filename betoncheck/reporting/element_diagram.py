@@ -71,11 +71,13 @@ def element_views(task_id: str) -> tuple[str, ...]:
 
 
 class ElementDiagram:
-    def __init__(self, definition, element: Element | None, translate=report_tr):
+    def __init__(self, definition, element: Element | None, translate=report_tr, *, show_dimensions=True, print_style=False):
         self.definition = definition
         self.task_id = definition.meta.id
         self.element = element
         self.translate = translate
+        self.show_dimensions = show_dimensions
+        self.print_style = print_style
         self.section_rect: QRectF | None = None
         self.dimension_labels: dict[str, QRectF] = {}
         self.bar_zones: dict[bool, QRectF] = {}
@@ -94,6 +96,10 @@ class ElementDiagram:
             HexColor(COLORS[key]) for key in ("sketch_background", "sketch_grid", "text", "sketch_concrete",
                                             "sketch_steel", "accent", "sketch_zone")
         )
+        if print_style:
+            self.background = HexColor("#ffffff")
+            self.concrete = HexColor("#f1f3f5")
+            self.steel = HexColor("#3d4d5c")
 
     def read_values(self):
         if self.element is None:
@@ -164,7 +170,8 @@ class ElementDiagram:
         self.bar_zones.clear()
         self.inspection_zones.clear()
         drawing = Drawing(WIDTH, HEIGHT)
-        drawing.add(Rect(0, 0, WIDTH, HEIGHT, fillColor=self.background, strokeColor=None if preview else self.grid))
+        drawing.add(Rect(0, 0, WIDTH, HEIGHT, fillColor=self.background,
+                         strokeColor=None if preview or self.print_style else self.grid))
         if preview:
             for x in range(34, 600, 24):
                 self.line(drawing, x, 20, x, 335, self.grid, 0.6)
@@ -230,6 +237,8 @@ class ElementDiagram:
             self.line(p, cx - half, axis, cx + half, axis, self.accent, dash=True)
 
     def dimension(self, p, start, end, label, *, field=None):
+        if not self.show_dimensions:
+            return
         x1, y1 = start
         x2, y2 = end
         self.line(p, x1, y1, x2, y2, self.accent)

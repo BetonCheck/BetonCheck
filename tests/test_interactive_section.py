@@ -11,6 +11,8 @@ from PySide6.QtPdf import QPdfDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from preview_support import wait_for_preview
+
 from betoncheck.core.models import Element, Project, TaskInstance, load_project, save_project
 from betoncheck.core.calculation import calculate_element
 from betoncheck.core.numeric_input import parse_number
@@ -117,10 +119,12 @@ class InteractiveSectionTests(unittest.TestCase):
             report.show()
             report.timer.stop()
             report.render_preview()
+            wait_for_preview(self, report)
             self.assertEqual(report.document.status(), QPdfDocument.Status.Ready)
             self.assertGreater(report.document.pageCount(), 1)
             report.level.setCurrentIndex(report.level.findData("summary"))
             report.render_preview()
+            wait_for_preview(self, report)
             self.assertEqual(report.document.pageCount(), 1)
             save_project(directory, project)
             self.assertEqual(load_project(directory).report_configuration["level"], "summary")

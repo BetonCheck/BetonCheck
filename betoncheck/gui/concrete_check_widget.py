@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
-    QHeaderView,
     QInputDialog,
     QLabel,
     QLineEdit,
@@ -32,17 +31,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from betoncheck.gui.ui_language import localize, localize_item, localize_row, localize_tab
+from betoncheck.gui.ui_language import localize, localize_item, localize_tab
 from betoncheck.localization import tr
 from betoncheck.core.calculation import calculate_element, current_status, retire_calculation, visible_element
 from betoncheck.core.models import Element, INVALID, STALE, TaskInstance
 from betoncheck.gui.calculation_worker import CalculationWorker
 from betoncheck.gui.check_inspection import CheckInspection, InspectionLink
+from betoncheck.gui.commands import bind_shortcut, menu_command
 from betoncheck.gui.drawing_workspace import DrawingWorkspace
+from betoncheck.gui.form_layout import NUMBER_WIDTH, configure_form, engineering_row
 from betoncheck.gui.element_visualization import ElementVisualization
 from betoncheck.gui.input_history import InputEdit
+from betoncheck.gui.table_layout import ContentColumns
 from betoncheck.gui.workspace_icons import workspace_icon
-from betoncheck.gui.window_layout import size_dialog
+from betoncheck.gui.window_layout import AdaptiveRow, size_dialog
 from betoncheck.tasks.concrete_checks import (
     CHECK_SCOPE,
     NO_RESULT,
@@ -191,14 +193,11 @@ class ConcreteCheckWidget(QWidget):
         forms_layout = QVBoxLayout(self.form_section)
         forms_layout.setContentsMargins(0, 0, 0, 0)
         form = QFormLayout()
-        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-        form.setHorizontalSpacing(12)
-        form.setVerticalSpacing(5)
+        configure_form(form)
         self.name = QLineEdit()
         self.name.setMaxLength(100)
         self.name.textEdited.connect(self.rename_element)
-        localize_row(form, "Oznaka elementa", self.name)
+        engineering_row(form, "Oznaka elementa", self.name, width=270)
         forms_layout.addLayout(form)
         self.fields: dict[str, QLineEdit | QComboBox] = {}
         self.invalid_field = None
@@ -226,26 +225,28 @@ class ConcreteCheckWidget(QWidget):
         result_layout.setContentsMargins(14, 12, 14, 12)
         self.result_page.setWidget(result_form)
         localize_tab(self.sections, self.result_page, "Rezultat", workspace_icon("chart"))
-        actions = QHBoxLayout()
+        result_commands, chart_commands = QWidget(), QWidget()
+        actions, charts = QHBoxLayout(result_commands), QHBoxLayout(chart_commands)
+        for toolbar in (actions, charts):
+            toolbar.setContentsMargins(0, 0, 0, 0)
         self.trace_button = localize(QPushButton(""), "Postopek")
         self.trace_button.clicked.connect(self.show_trace)
         actions.addWidget(self.trace_button)
         self.interaction_button = localize(QPushButton(), "Diagram N–M")
         self.interaction_button.setIcon(workspace_icon("interaction"))
         self.interaction_button.clicked.connect(self.show_interaction)
-        actions.addWidget(self.interaction_button)
+        charts.addWidget(self.interaction_button)
         self.span_charts_button = localize(QPushButton(""), "Diagrami razpona")
         self.span_charts_button.clicked.connect(self.show_span_charts)
-        actions.addWidget(self.span_charts_button)
+        charts.addWidget(self.span_charts_button)
         self.stress_chart_button = localize(QPushButton(""), "Diagram napetosti")
         self.stress_chart_button.clicked.connect(self.show_section_stress)
-        actions.addWidget(self.stress_chart_button)
+        charts.addWidget(self.stress_chart_button)
         self.copy_button = localize(QPushButton(""), "Kopiraj")
         localize(self.copy_button, "Kopiraj povzetek in rezultate kontrole", "setToolTip")
         self.copy_button.clicked.connect(self.copy_result)
         actions.addWidget(self.copy_button)
-        actions.addStretch()
-        result_layout.addLayout(actions)
+        result_layout.addWidget(AdaptiveRow(result_commands, chart_commands))
 
         self.details = QLabel()
         self.details.setTextFormat(Qt.PlainText)
@@ -262,14 +263,16 @@ class ConcreteCheckWidget(QWidget):
         self.results.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.results.clicked.connect(lambda index: self.open_check_context(index.row()))
         self.results.activated.connect(lambda index: self.open_check_context(index.row()))
+        self.results.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.results.customContextMenuRequested.connect(self.show_result_menu)
+        bind_shortcut(self.results, "Ctrl+C", self.copy_result)
         self.results.setAlternatingRowColors(True)
         self.results.verticalHeader().hide()
-        self.results.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        self.results.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.result_layout_timer = QTimer(self)
-        self.result_layout_timer.setSingleShot(True)
-        self.result_layout_timer.timeout.connect(self.resize_result_rows)
-        self.results.horizontalHeader().sectionResized.connect(lambda *_: self.result_layout_timer.start(0))
+        self.results.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.results.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.result_columns = ContentColumns(self.results, self.results.horizontalHeader(),
+                                            wrapped_columns={0: 160}, rows_changed=self.resize_result_rows)
+        self.result_columns.compact_changed.connect(self._display_result_rows)
         result_layout.addWidget(self.results)
         result_layout.addStretch()
 
@@ -295,6 +298,14 @@ class ConcreteCheckWidget(QWidget):
         basis_scroll.setWidget(basis_page)
         localize_tab(self.sections, basis_scroll, "Podlaga", workspace_icon("paper"))
         self.drawing_workspace = DrawingWorkspace(self.sections, self.visualization, self)
+        if self.visualization is not None:
+            actions.addWidget(self.drawing_workspace.make_focus_button())
+            self.drawing_workspace.content_width = (
+                lambda: self.result_columns.minimum_content_width() + 46
+                if self.sections.currentWidget() is self.result_page and self.result_columns.rows else 0
+            )
+        actions.addStretch()
+        charts.addStretch()
         self.inspection = CheckInspection(definition, self.drawing_workspace, self.scroll, self.fields)
         layout.addWidget(self.inspection)
         layout.addWidget(self.drawing_workspace, 1)
@@ -341,13 +352,32 @@ class ConcreteCheckWidget(QWidget):
             edit.returnPressed.connect(self.request_calculation)
         edit.setObjectName(field.key)
         self.fields[field.key] = edit
-        label = localize(QLabel(), lambda: f"{tr(field.label)} [{tr(field.unit)}]" if field.unit else tr(field.label))
-        label.setTextFormat(Qt.PlainText)
-        label.setWordWrap(True)
-        label.setMinimumWidth(140)
-        label.setMaximumWidth(185)
-        label.setBuddy(edit)
-        form.addRow(label, edit)
+        engineering_row(form, field.label, edit, unit=field.unit, width=240 if field.choices else NUMBER_WIDTH)
+        edit.setContextMenuPolicy(Qt.CustomContextMenu)
+        edit.customContextMenuRequested.connect(lambda point: self.show_field_menu(edit, field, point))
+
+    def show_field_menu(self, edit, field, point):
+        menu = QMenu(edit)
+        if isinstance(edit, QLineEdit):
+            for label, callback, keys, enabled in (
+                ("Razveljavi", self.history.undo, "Ctrl+Z", self.history.canUndo()),
+                ("Uveljavi znova", self.history.redo, "Ctrl+Y", self.history.canRedo()),
+                ("Izreži", edit.cut, "Ctrl+X", edit.hasSelectedText()),
+                ("Kopiraj", edit.copy, "Ctrl+C", edit.hasSelectedText()),
+                ("Prilepi", edit.paste, "Ctrl+V", bool(QApplication.clipboard().text())),
+                ("Izberi vse", edit.selectAll, "Ctrl+A", bool(edit.text())),
+            ):
+                menu_command(menu, label, callback, keys=keys, enabled=enabled)
+            menu.addSeparator()
+            if field.unit and edit.text().strip():
+                menu_command(menu, "Kopiraj vrednost z enoto",
+                             lambda: QApplication.clipboard().setText(f"{edit.text().strip()} {tr(field.unit)}"))
+        default = self.definition.default_element_inputs().get(field.key, "")
+        menu_command(menu, "Ponastavi na privzeto vrednost", lambda: self.edit_input(field.key, default))
+        menu_command(menu, "Pojasnilo parametra", lambda: QMessageBox.information(
+            edit, tr(field.label), edit.toolTip() or ", ".join(tr(choice) for choice in field.choices)))
+        menu.exec(edit.mapToGlobal(point))
+        menu.deleteLater()
 
     def element_label(self, element: Element) -> str:
         return f"{element.name} · {tr(current_status(self.definition, element))}"
@@ -643,6 +673,36 @@ class ConcreteCheckWidget(QWidget):
         if element is not None and 0 <= index < len(checks := element.results.get("checks", ())):
             self.inspection.show_check(checks[index], element.results)
 
+    def show_result_menu(self, position):
+        element = visible_element(self.definition, self.current_element())
+        if not element or not element.results:
+            return
+        menu = QMenu(self.results)
+        index = self.results.indexAt(position)
+        if index.isValid():
+            menu_command(menu, "Pokaži formulo, vnos in skico", lambda: self.open_check_context(index.row()))
+        if element.results.get("checks"):
+            menu_command(menu, "Pokaži merodajno kontrolo", self.open_governing_context)
+        menu_command(menu, "Podrobni računski postopek", self.show_trace)
+        menu.addSeparator()
+        menu_command(menu, "Kopiraj rezultat", self.copy_result, keys="Ctrl+C")
+        menu_command(menu, "Kopiraj računski postopek", self.copy_calculation_trace,
+                     enabled=bool(element.results.get("steps")))
+        if self.visualization is not None:
+            menu_command(menu, "Prikaži skico", self.drawing_workspace.show_drawing)
+        if publish := getattr(self, "publish_selection", None):
+            menu_command(menu, "Dodaj element v poročilo", lambda: publish(element))
+        menu.exec(self.results.viewport().mapToGlobal(position))
+        menu.deleteLater()
+
+    def copy_calculation_trace(self):
+        element = visible_element(self.definition, self.current_element())
+        if element:
+            lines = [f"{tr(row['label'])}\t{tr(row['formula'])}\t{display_value(row['value'], row['unit'])}"
+                     for row in element.results.get("steps", ())]
+            if lines:
+                QApplication.clipboard().setText("\n".join(lines))
+
     @Slot()
     def copy_result(self):
         element = visible_element(self.definition, self.current_element())
@@ -770,6 +830,7 @@ class ConcreteCheckWidget(QWidget):
         self.details.setText(tr(result.get("details", "")) or tr("Po izračunu se tu prikažejo pogoji in izkoriščenost."))
         self.details.setVisible(True)
         self.results.setRowCount(len(checks))
+        rows = []
         for index, row in enumerate(checks):
             values = (
                 tr(row["label"]),
@@ -778,31 +839,46 @@ class ConcreteCheckWidget(QWidget):
                 display_ratio(row["ratio"]),
                 tr("Ustreza") if row["ratio"] <= 1 else tr("Ne ustreza"),
             )
+            rows.append(values)
             label = QLabel(values[0])
             label.setTextFormat(Qt.PlainText)
             label.setAttribute(Qt.WA_TransparentForMouseEvents)
             label.setWordWrap(True)
             label.setContentsMargins(8, 3, 8, 3)
-            label.setToolTip(tr("Pokaži formulo, vnos in skico"))
+            label.setToolTip(values[0])
             self.results.setCellWidget(index, 0, label)
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value if column else "")
                 item.setData(Qt.AccessibleTextRole, value)
-                item.setToolTip(tr("Pokaži formulo, vnos in skico"))
+                item.setToolTip(f"{value}\n{tr('Pokaži formulo, vnos in skico')}")
                 item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.results.setItem(index, column, item)
         self.results.setVisible(bool(checks))
-        self.result_layout_timer.start(0)
+        self.result_columns.set_rows(rows)
+        self._display_result_rows(self.result_columns.compact)
+        self.drawing_workspace.refresh_split()
+        self.interaction_button.parentWidget().setVisible(any(not button.isHidden() for button in (
+            self.interaction_button, self.span_charts_button, self.stress_chart_button)))
+
+    def _display_result_rows(self, compact):
+        names = [self.results.horizontalHeaderItem(i).text() for i in range(1, 5)]
+        for index, (title, demand, limit, ratio, status) in enumerate(self.result_columns.rows):
+            label = self.results.cellWidget(index, 0)
+            if compact:
+                demand, limit, ratio = (value.replace(" ", "\u00a0") for value in (demand, limit, ratio))
+                label.setText(f"{title}\n{names[0]} {demand}  ·  {names[1]} {limit}\n{ratio}  ·  {status}")
+            else:
+                label.setText(title)
+            self.results.item(index, 0).setData(Qt.AccessibleTextRole, label.text())
 
     def resize_result_rows(self):
-        self.results.resizeRowsToContents()
         height = self.results.horizontalHeader().height() + 2 * self.results.frameWidth()
         for index in range(self.results.rowCount()):
             label = self.results.cellWidget(index, 0)
-            row_height = self.results.rowHeight(index)
+            row_height = max(25, self.results.fontMetrics().height() + 9)
             if label is not None:
                 available_width = self.results.columnWidth(0) - 1
-                row_height = max(row_height, label.heightForWidth(available_width) + 2)
+                row_height = max(row_height, label.heightForWidth(max(60, available_width)) + 3)
             self.results.setRowHeight(index, row_height)
             height += row_height
         self.results.setFixedHeight(height + 4)

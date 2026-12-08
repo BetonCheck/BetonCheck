@@ -55,3 +55,57 @@ Računske enačbe in merila kontrol so enaki kot pred temi cikli.
 - Klik na status opozorila, merodajno vrstico ali status v pregledu projekta prikaže dejansko računsko zahtevo, mejo in pripadajoče korake. Obrazec in skica se osredotočita na povezan vnos oziroma območje prikaza. Pri kompaktni postavitvi sta na voljo gumba za vnos in skico. **Nazaj** obnovi prejšnji pogled tudi iz projektnega pregleda. Izračun je dosegljiv s tipkovnico. Kjer ni veljavne geometrije, program prikaže vhodno omejitev in omogoči popravek vnosa.
 - **Vključi diagrame N–M** je ločena projektna nastavitev neodvisna od **Vključi skice elementov**. V standardnih in podrobnih poglavjih je mogoče izbrati obe, eno ali nobene. Povzetek ostaja brez slik. Starejši projekti brez nove nastavitve privzeto obdržijo vključene diagrame. Primerjali smo predogled in izvoženi PDF za 16 kombinacij obeh stikal, ravni in jezikov.
 - Gumb **+** ima enako višino kot zavihki, simetrično ikono in isti vizualni slog normalnega, hover in pritisnjenega stanja. Pri polni vrstici prostor zanj rezervira Qt, da ostanejo puščice za pomikanje dostopne.
+
+### Cikel 9 · Običajni zagon in robovi oken
+
+- **R05**. Uspešen zagon običajne namestitve je neodvisen od prej nedosegljivega privzetega naslova. Upravljana namestitev še uporablja nastavljeni naslov in zadnjo veljavno politiko istega naslova največ 24 ur. Preizkusi pokrivajo HTTP 200 in 404, neveljaven odgovor, prekinjeno povezavo, zastarel predpomnilnik in obvezno posodobitev.
+- Glavno in ločeno projektno okno uporabljata skupno 7 pik široko območje za prijem robov in vogalov. Avtomatizirani preizkusi pokrivajo kazalce, minimalne in maksimalne mere ter obnašanje pri povečanem oknu. Celotna matrika fizičnega vlečenja in odklopa monitorja ostaja odprta.
+
+### Cikel 10 · Enoten izbor mape in ohranjanje prikaza
+
+- Ukazi za odpiranje na začetnem zaslonu, v meniju **Datoteka** in pod **+** uporabljajo isti sistemski izbirnik mape. Preizkus pokriva odprtje dveh projektov, ponovno izbiro prvega z odprtim modulom in neshranjenimi podatki, preklic in mapo brez projekta.
+- Prehod med kompaktnim in širokim pogledom ohrani diagram skice, povečavo in zadnji zavihek lastnosti. Ob vrnitvi v kompaktni pogled se skica znova prikaže, kadar je bila izbrana pred razširitvijo. Medtem opravljena izbira zavihka ima prednost.
+- Meritve s 100 pravokotnimi prerezi s skicami. Prvi predogled je trajal 1,78 s pri 101 strani oziroma 2,73 s pri 252 straneh. Po izključitvi enega elementa je mediana treh ponovitev 1,72 s za standardni in 2,70 s za podrobni izpis. Ponovni prikaz brez spremembe je trajal 8–9 ms. Izris pri spremembi poteka v niti vmesnika in je naslednje ozko grlo.
+
+### Cikel 11 · Projektni zavihek in pregled delovnih postopkov
+
+- Levi klik gumba **+** odpre obstoječi dialog za nov projekt. Desni klik odpre meni za nov ali obstoječi projekt. Opis gumba je dvojezičen. Ponovna izbira mape ohrani že odprti zavihek in njegove vnose.
+- V aplikaciji na Windows so bili preizkušeni dialog za nov projekt, več odprtih projektov, preklic zapiranja z neshranjenimi podatki, ponovna priključitev ločenega okna, preverjanje neveljavne širine in urejanje s skice. Izveden je bil privzeti račun v vseh 22 modulih. Ujemanje obsega predogleda in izvoza je bilo preverjeno v obeh jezikih. Ročni pregled vseh kombinacij redkih menijev, fizični odklop zaslona in prenos pri mešanem DPI ostajajo odprti.
+
+### Cikel 12 · Odziven urejevalnik poročila
+
+- Predogled se gradi v delovni niti iz kopije izbranega poročila. Urejevalnik v svoji niti objavi le zadnji zahtevani rezultat in zadrži stran ter povečavo. Zaprt urejevalnik zavrne pozni rezultat. PDF se gradi z istim izrisovalnikom kot izvoz, zaradi skupnih pisav pa so gradnje zaporedne.
+- Izdelavo 252 strani za 100 elementov je spremljal periodični dogodek Qt. V končnem preizkusu je izdelava trajala 2,51 s, najdaljši izmerjeni razmik dogodkov vmesnika pa je bil 49 ms.
+- Urejevalnik po osvežitvi ohrani razprta poglavja, izbor in položaj drevesa. Statusi v drevesu imajo isto preverjanje veljavnosti kot PDF. Potrditev uspešnega izvoza se prikaže v vrstici stanja. Morebitne napake izvoza še vedno dobijo jasno sporočilo. Računske metode ostajajo enake.
+
+### Cikel 13 · Izvoz PDF v ozadju
+
+- Izvoz po izbiri datoteke pripravi posnetek in zapiše PDF v delovni niti. Isto ciljno datoteko obdeluje največ en izvoz naenkrat. Posamezni projekt je med izdelavo mogoče zapreti. Zapiranje celotne aplikacije med izvozom dobi obvestilo v vrstici stanja, da lahko uporabnik počaka na atomski zapis.
+- Preizkus pokriva podvojen izvoz na isto pot in dokončanje po zaprtju zavihka. Pri neuspešni zamenjavi ostane predhodna datoteka berljiva. Namizni preizkus izvoza v obeh jezikih primerja število strani s predogledom.
+
+### Cikel 14 · Projektni izvoz in tehnična predloga poročila
+
+- Izvoz PDF predlaga podmapo **Poročila** trenutnega projekta in jo po potrebi ustvari. Ime vsebuje oznako oziroma naziv in revizijo. Izbira druge mape je še vedno na voljo. Zaporedna pripona in objava brez zamenjave obstoječe datoteke ščitita tudi pri sočasnem zapisu.
+- Računski obrazci imajo skupne omejitve širin, levi stolpec z opisi in ločene merske enote. Projektni podatki uporabljajo širine glede na vrsto vnosa ter prilagodljivo razporeditev odgovornih oseb in oznak. Pri vizualnem pregledu je bila popravljena odrezana oznaka dolgega naziva.
+- Oblikovni pregled priloženega PZI-vzorca je zajel naslovnico, kazalo, glavo, navedbo podlag, enačbe in grafične prikaze. Skupni izrisovalnik uporablja ločeno naslovnico, povezano kazalo s stranmi, hierarhično številčenje, konvencije in podlage po modulu, poravnane tabele, oblikovane enačbe in napise pod vektorskimi slikami. Povzetek ostane strnjen. Standardna raven prikaže ključne enačbe, podrobna pa tudi vmesne korake.
+- Preizkus v namizni aplikaciji je pokril predogled in dva izvoza v projektno mapo ter izbor že obstoječega imena v drugi mapi. Izvirna datoteka se je ohranila. Vizualno so bili pregledani slovenski standardni PDF (7 strani), angleški podrobni PDF (14 strani) ter enostranski povzetek, del izpisov tudi v sivinah. Preizkušeni so bili pravokotni in krožni prerez, povesi ter strig plošče. Preverjanje vseh 22 modulov v obeh jezikih je del regresijskega nabora. Uspešno je bilo izvedenih 73 testov in običajni zagon na Windows.
+- Namizni preizkus je izbiro cilja podal programu prek preskusnega vmesnika. Ročna potrditev v dejanskem sistemskem dialogu, tisk na fizičnem tiskalniku in delo na fizičnih monitorjih z različnim DPI ostajajo odprti.
+- Ponovitev meritve s 100 pravokotnimi prerezi s skicami je z novo predlogo dala 236 strani v 6,81 s, z največjim razmikom 57 ms med dogodki vmesnika. Čas daljših predogledov je naslednja prednostna naloga pri poročanju.
+
+### Cikel 15 · Kontekstni ukazi, bližnjice in obnova seje
+
+- Projektni zavihek ima meni za nov ali obstoječ projekt, varovano zapiranje, shranjevanje, kopijo projekta, odpiranje mape in kopiranje poti do `project.json`. Vsi ciljni ukazi uporabljajo kliknjeni zavihek. Srednji klik uporablja obstoječi postopek zapiranja, neshranjene spremembe so označene z zvezdico.
+- Projektno drevo podpira kopiranje kontrol med projekti, podvajanje variant, preimenovanje, premik in preračun. Vložena kontrola dobi nove identifikatorje in neodvisne vhode. Rezultati se po prenosu izračunajo v ciljnem projektu. Uspešen skupinski račun se javi v vrstici stanja, napake ohranijo podroben pregled.
+- Računska polja imajo ponastavitev, pojasnilo in kopiranje z enoto. Rezultati podpirajo kopiranje formul in vrednosti ter neposreden dostop do opozorila. V pregledu je mogoče izbrati več vrstic in jih kopirati v Excel ter nastaviti vidnost in širine stolpcev. Skice podpirajo prilagajanje pogleda, vidnost kotirnic ter kopiranje slike ali SVG.
+- Iz skice je mogoče vključiti slike posamezne kontrole. Urejevalnik poročila ima kontekstne ukaze za obseg, zaporedje, podrobnost, skice in prelom pred računskim poglavjem. Odprtje zadnjega izvoza ali njegove mape je na voljo v isti seji.
+- Obnova zadnje seje je izrecen ukaz. Obnovi shranjene projekte in zavihke kontrol, izpusti nedosegljive mape ter uporablja obstoječe odprte projekte. Odpiranje podpira tudi spust projektne mape ali `project.json`. Bližnjice za delo z besedilom ostajajo vezane na vnos, izrezovanje več kontrol in samodejna obnova nezapisanih podatkov sta odprti nalogi.
+- Uspešnih je 81 regresijskih testov. Preizkus na Windows je vizualno zajel menije projekta, drevesa, parametra, rezultata, skice, tabele in poročila v obeh jezikih. Namenski testi pokrivajo klik neaktivnega zavihka, preklic zapiranja, neodvisnost kopije, bližnjice, obnovo seje, spuščanje dokumenta ter prelom in obseg PDF-ja. Fizični prehod med monitorji z različnim DPI ni bil ponovljen.
+
+### Cikel 16 · Prilagodljivi paneli in berljive tabele
+
+- Skupni računski delovni prostor začne s približno 60/40 med skico in lastnostmi. Rezultat lahko samodejno dobi več prostora, kadar to zahteva tabela. Ob ožjem oknu se skica preseli na svoj zavihek. Gumb **Razširi rezultate** uporablja celotno širino modula, vrnitev pa obnovi razmerje ločilnika.
+- Računske tabele in projektni pregled merijo besedilo in glave stolpcev. Kadar običajna tabela ne gre v prostor, se vrednosti in statusi prikažejo pod nazivom kontrole. Vrstice rastejo glede na besedilo. Robove stolpcev je mogoče povleči in z dvoklikom ponovno samodejno prilagoditi. Razmerje ločilnika in ročne širine se shranijo v uporabniške nastavitve.
+- Daljši nazivi se v projektnem drevesu in poglavjih poročila prelomijo po besedah. Orodne vrstice se zložijo, nastavitve poročila imajo navpični pomik. Majhna okna ohranijo več prostora za aktivno vsebino, po potrebi se odpre projektno kazalo.
+- Namizna matrika je vključevala 22 modulov, tri velikosti okna od 1280 × 800 do 1920 × 1080 ter oba jezika pri merilih 100, 125, 150 in 200 %. Preverila je širine besedila, stolpcev in višine vrstic, poleg tega še projektne podatke, pregled kontrol, poročilo in dva projektna dialoga. Merila DPI so bila nastavljena prek Qt na istem zaslonu.
+- Ločena zagona sta potrdila obnovo povlečenega ločilnika in stolpcev pri slovenščini na 150 % in angleščini na 125 %. Preverjeni so bili tudi samodejna prilagoditev z dvoklikom, razširitev rezultatov in vrnitev v razdeljeni pogled. Prehod fizičnega okna med dvema monitorjema z različnim DPI ostaja odprt.
+- Uspešnih je 82 regresijskih testov. Po popravku oddaje signala pri zapiranju med predogledom so znova uspešni namenski preizkusi predogleda in ločena namizna zagona. Program je zagnan v običajnem načinu.

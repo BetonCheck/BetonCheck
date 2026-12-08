@@ -1,7 +1,8 @@
 import unittest
 
 from betoncheck.reporting.compact_report import checks_for, governing_check, select_key_steps
-from betoncheck.reporting.equations import math_markup, standalone_fraction
+from betoncheck.reporting.equations import math_markup, measurement_markup, standalone_fraction
+from betoncheck.reporting.report_substitution import step_substitution
 from betoncheck.tasks.registry import get
 
 
@@ -16,6 +17,19 @@ class CompactReportTests(unittest.TestCase):
                          ("x", "As × fyd", "(0,8 × b × fcd)"))
         self.assertIsNone(standalone_fraction("x = a + b / c"))
         self.assertIsNone(standalone_fraction("x = a / (b) × (c)"))
+
+    def test_numeric_substitution_uses_normalized_input_units_and_exact_formula(self):
+        definition = get("rc_beam")
+        inputs = definition.default_element_inputs() | {"d": "45 cm", "fck": 35, "alpha_cc": 0.85}
+        output = definition.run(inputs, {})
+        by_formula = {row["formula"]: row for row in output["steps"]}
+        lever = by_formula["z = 0,9 × d"]
+        self.assertEqual(step_substitution(definition, {"inputs": inputs}, lever), "z = 0,9 × 450\u00a0mm")
+        self.assertEqual(lever["value"], 405)
+        strength = by_formula["fcd = alpha_cc × fck / gamma_c"]
+        self.assertEqual(step_substitution(definition, {"inputs": inputs}, strength), "fcd = (0,85 × 35\u00a0MPa) / 1,5")
+        self.assertIsNone(step_substitution(definition, {"inputs": inputs}, {"formula": "z = 0,8 × d"}))
+        self.assertEqual(measurement_markup("7,05e-09 kN"), "7,05 × 10<super>-9</super>\u00a0kN")
 
     def test_circular_report_retains_the_model_parameters_for_governing_stress(self):
         definition = get("sls_round_nonlinear")

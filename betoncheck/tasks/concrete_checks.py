@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import isfinite, pi, sqrt
 from pathlib import Path
+from threading import Lock
 from typing import Callable
 from xml.sax.saxutils import escape
 
@@ -26,6 +27,7 @@ CHECK_SCOPE = (
     "standarda, nacionalni dodatek, detajliranje in zahteve za obravnavani element."
 )
 NO_RESULT = "NEIZVEDENO"
+_report_fonts_lock = Lock()
 
 
 class FieldInputError(ValueError):
@@ -209,11 +211,15 @@ def report_font_name() -> str:
     from reportlab.pdfbase.ttfonts import TTFont
 
     font_name = "BetonCheckVera"
-    if font_name not in pdfmetrics.getRegisteredFontNames():
-        font_path = Path(reportlab_path).parent / "fonts" / "Vera.ttf"
-        pdfmetrics.registerFont(TTFont(font_name, str(font_path)))
-        pdfmetrics.registerFont(TTFont(font_name + "Bold", str(font_path.with_name("VeraBd.ttf"))))
-        pdfmetrics.registerFontFamily(font_name, normal=font_name, bold=font_name + "Bold")
+    with _report_fonts_lock:
+        if font_name not in pdfmetrics.getRegisteredFontNames():
+            font_path = Path(reportlab_path).parent / "fonts" / "Vera.ttf"
+            pdfmetrics.registerFont(TTFont(font_name, str(font_path)))
+            pdfmetrics.registerFont(TTFont(font_name + "Bold", str(font_path.with_name("VeraBd.ttf"))))
+            pdfmetrics.registerFont(TTFont(font_name + "Italic", str(font_path.with_name("VeraIt.ttf"))))
+            pdfmetrics.registerFont(TTFont(font_name + "BoldItalic", str(font_path.with_name("VeraBI.ttf"))))
+            pdfmetrics.registerFontFamily(font_name, normal=font_name, bold=font_name + "Bold",
+                                          italic=font_name + "Italic", boldItalic=font_name + "BoldItalic")
     return font_name
 
 

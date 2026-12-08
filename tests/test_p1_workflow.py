@@ -11,6 +11,8 @@ from PySide6.QtPdf import QPdfDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QToolButton, QWidget
 
+from preview_support import wait_for_preview
+
 from betoncheck.core.calculation import calculate_element
 from betoncheck.core.models import Element, Project, TaskInstance, load_project, save_project
 from betoncheck.gui.concrete_check_widget import ConcreteCheckWidget
@@ -193,6 +195,7 @@ class P1WorkflowTests(TestCase):
                         editor.interaction_diagrams.setChecked(diagrams)
                         editor.sketches.setChecked(sketches)
                         editor.render_preview()
+                        wait_for_preview(self, editor)
                         preview = document_text(editor.document)
                         prepared = prepare_report(project.to_dict(), self.directory, sketches=True, detailed=False)
                         path = self.directory / f"p1-{language}-{level}-{diagrams}-{sketches}.pdf"

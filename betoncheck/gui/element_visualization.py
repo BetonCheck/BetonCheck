@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QByteArray, QEvent, QPointF, QRectF, QSize, QSizeF, Qt
+from PySide6.QtCore import QByteArray, QEvent, QMimeData, QPointF, QRectF, QSize, QSizeF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from betoncheck.gui.ui_language import localize, localize_item
+from betoncheck.gui.commands import menu_command
 from betoncheck.gui.workspace_icons import workspace_icon
 from betoncheck.localization import tr
 from betoncheck.core.models import Element
@@ -39,6 +40,7 @@ class ElementVisualization(QWidget):
         self.element: Element | None = None
         self.preview: SketchPreview | None = None
         self.compact_viewport = False
+        self.add_to_report = None
         self.diagram = ElementDiagram(definition, None, tr)
         modes = element_views(definition.meta.id)
 
@@ -61,7 +63,7 @@ class ElementVisualization(QWidget):
             heading = localize(QLabel(), VIEW_LABELS[modes[0]])
             heading.setObjectName("sectionTitle")
             toolbar.addWidget(heading)
-        self.canvas = SketchCanvas(self.definition, edit_parameter=edit_parameter)
+        self.canvas = SketchCanvas(self.definition, edit_parameter=edit_parameter, owner=self)
         self.parameters = localize(QPushButton(""), "Uredi prerez")
         self.parameters.setMenu(QMenu(self.parameters))
         self.parameters.setIcon(workspace_icon("section"))
@@ -97,11 +99,22 @@ class ElementVisualization(QWidget):
     def export_button(self, parent: QWidget) -> QPushButton:
         export = localize(QPushButton("", parent), "Izvoz skice")
         menu = QMenu(export)
-        localize(menu.addAction("", self.copy_image), "Kopiraj kot sliko")
-        localize(menu.addAction("", lambda: self.save_image(parent, "PNG")), "Shrani PNG …")
-        localize(menu.addAction("", lambda: self.save_image(parent, "SVG")), "Shrani SVG …")
+        self.add_export_commands(menu, parent)
         export.setMenu(menu)
         return export
+
+    def add_export_commands(self, menu, parent):
+        menu_command(menu, "Kopiraj kot sliko", self.copy_image)
+        menu_command(menu, "Kopiraj kot SVG", self.copy_svg)
+        menu_command(menu, "Shrani PNG …", lambda: self.save_image(parent, "PNG"))
+        menu_command(menu, "Shrani SVG …", lambda: self.save_image(parent, "SVG"))
+
+    def copy_svg(self):
+        if data := self._export_svg(self):
+            clipboard_content = QMimeData()
+            clipboard_content.setData("image/svg+xml", QByteArray(data))
+            clipboard_content.setImageData(_bitmap(data))
+            QApplication.clipboard().setMimeData(clipboard_content)
 
     def set_element(self, element: Element | None):
         self.element = element
@@ -225,7 +238,7 @@ class SketchPreview(QDialog):
         layout.addLayout(toolbar)
         self.viewport = QScrollArea(self)
         self.viewport.setWidgetResizable(True)
-        self.canvas = SketchCanvas(owner.definition)
+        self.canvas = SketchCanvas(owner.definition, owner=owner)
         self.viewport.setWidget(self.canvas)
         layout.addWidget(self.viewport, 1)
         self.caption = _caption_label()
@@ -245,8 +258,10 @@ class SketchPreview(QDialog):
 
 
 class SketchCanvas(QWidget):
-    def __init__(self, definition, *, edit_parameter=None):
+    def __init__(self, definition, *, edit_parameter=None, owner=None):
         super().__init__()
+        self.owner = owner
+        self.show_dimensions = True
         self.definition = definition
         self.edit_parameter = edit_parameter
         self.fields = {field.key: field for field in getattr(definition, "fields", ())}
@@ -340,19 +355,39 @@ class SketchCanvas(QWidget):
         return next((BAR_GROUPS[int(top)] for top, rect in self.preview_diagram.bar_zones.items()
                      if rect.contains(self._logical(point))), None)
 
-    def _parameter_menu(self, point, groups):
+    def _parameter_menu(self, point, groups, *, include_view=False):
         menu = QMenu(self)
         for title, keys in groups:
             target = menu.addMenu(tr(title)) if len(groups) > 1 and len(keys) > 1 else menu
             for key in keys:
-                target.addAction(self.field_label(key), lambda key=key: self.begin_edit(key, point=point))
+                menu_command(target, lambda key=key: self.field_label(key), lambda key=key: self.begin_edit(key, point=point))
+        if include_view:
+            if groups:
+                menu.addSeparator()
+            menu_command(menu, "Prilagodi pogled", self.fit_view)
+            if self.mode not in {"stress", "moment", "deflections"}:
+                dimensions = localize(menu.addAction(""), "Prikaži kotirnice")
+                dimensions.setCheckable(True)
+                dimensions.setChecked(self.show_dimensions)
+                dimensions.toggled.connect(self.set_dimensions_visible)
+            if self.owner is not None:
+                export = localize(menu.addMenu(""), "Izvoz skice", "setTitle")
+                self.owner.add_export_commands(export, self)
+                if self.owner.add_to_report is not None and self.owner.element is not None:
+                    menu_command(menu, "Vključi skice kontrole v poročilo",
+                                 lambda: self.owner.add_to_report(self.owner.element))
         menu.exec(self.mapToGlobal(point.toPoint()))
         menu.deleteLater()
 
+    def set_dimensions_visible(self, visible):
+        self.show_dimensions = visible
+        self.needs_render = True
+        self.update()
+
     def contextMenuEvent(self, event):
         groups = self.parameter_groups()
-        if groups:
-            self._parameter_menu(QPointF(event.pos()), groups)
+        if groups or (self.diagram and self.diagram.element):
+            self._parameter_menu(QPointF(event.pos()), groups, include_view=True)
         else:
             super().contextMenuEvent(event)
 
@@ -509,7 +544,8 @@ class SketchCanvas(QWidget):
         if self.diagram is None:
             return
         if self.needs_render:
-            self.preview_diagram = ElementDiagram(self.definition, self.diagram.element, tr)
+            self.preview_diagram = ElementDiagram(self.definition, self.diagram.element, tr,
+                                                  show_dimensions=self.show_dimensions)
             data = self.preview_diagram.svg(self.mode, preview=True)
             self.schematic.load(QByteArray(data or b""))
             self.needs_render = False

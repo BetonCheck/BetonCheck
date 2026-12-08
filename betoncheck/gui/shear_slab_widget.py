@@ -20,13 +20,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from betoncheck.gui.ui_language import localize, localize_row, localize_tab
+from betoncheck.gui.ui_language import localize, localize_tab
 from betoncheck.localization import tr
 from betoncheck.core.calculation import calculate_element, current_status, retire_calculation, visible_element
 from betoncheck.core.models import Element, INCOMPLETE, INVALID, PENDING, STALE, TaskInstance
 from betoncheck.gui.check_inspection import CheckInspection, InspectionLink
 from betoncheck.gui.concrete_check_widget import show_calculation_trace, show_previous_calculation
 from betoncheck.gui.drawing_workspace import DrawingWorkspace
+from betoncheck.gui.form_layout import configure_form, engineering_row
 from betoncheck.gui.element_visualization import ElementVisualization
 from betoncheck.gui.workspace_icons import workspace_icon
 from betoncheck.reporting.element_diagram import numeric
@@ -93,76 +94,58 @@ class ShearSlabWidget(QWidget):
         editor = QWidget()
         form = QFormLayout(editor)
         form.setContentsMargins(12, 9, 12, 9)
-        form.setHorizontalSpacing(12)
-        form.setVerticalSpacing(5)
-        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        configure_form(form)
         geometry = localize(QLabel(""), "Geometrija, vplivi in materiali")
         geometry.setObjectName("fieldGroupHeading")
         form.addRow(geometry)
         self.in_b = QDoubleSpinBox()
         self.in_b.setRange(1, 10000)
         self.in_b.setDecimals(2)
-        self.in_b.setSuffix(" cm")
         self.in_h = QDoubleSpinBox()
         self.in_h.setRange(1, 10000)
         self.in_h.setDecimals(2)
-        self.in_h.setSuffix(" cm")
         self.in_as = QDoubleSpinBox()
         self.in_as.setRange(0, 1000)
         self.in_as.setDecimals(2)
-        self.in_as.setSuffix(" cm")
         self.in_Asl = QDoubleSpinBox()
         self.in_Asl.setRange(0, 10000)
         self.in_Asl.setDecimals(3)
-        self.in_Asl.setSuffix(" cm^2")
         self.in_VEd = QDoubleSpinBox()
         self.in_VEd.setRange(-1e9, 1e9)
         self.in_VEd.setDecimals(2)
-        self.in_VEd.setSuffix(" kN")
         self.in_NEd = QDoubleSpinBox()
         self.in_NEd.setRange(-1e9, 1e9)
         self.in_NEd.setDecimals(2)
-        self.in_NEd.setSuffix(" kN")
         self.in_fck = QDoubleSpinBox()
         self.in_fck.setRange(5, 200)
         self.in_fck.setDecimals(1)
-        self.in_fck.setSuffix(" MPa")
         self.in_fyk = QDoubleSpinBox()
         self.in_fyk.setRange(200, 800)
         self.in_fyk.setDecimals(0)
-        self.in_fyk.setSuffix(" MPa")
 
-        form.addRow("b", self.in_b)
-        form.addRow("h", self.in_h)
-        localize_row(form, "a_s spodaj", self.in_as)
-        form.addRow("Asl", self.in_Asl)
-        form.addRow("VEd", self.in_VEd)
-        localize_row(form, "NEd, tlak", self.in_NEd)
-        form.addRow("fck", self.in_fck)
-        form.addRow("fyk", self.in_fyk)
+        for label, field, unit in (("b", self.in_b, "cm"), ("h", self.in_h, "cm"),
+                                   ("a_s spodaj", self.in_as, "cm"), ("Asl", self.in_Asl, "cm²"),
+                                   ("VEd", self.in_VEd, "kN"), ("NEd, tlak", self.in_NEd, "kN"),
+                                   ("fck", self.in_fck, "MPa"), ("fyk", self.in_fyk, "MPa")):
+            engineering_row(form, label, field, unit=unit)
         reinforcement_title = localize(QLabel(""), "Strižna armatura")
         reinforcement_title.setObjectName("fieldGroupHeading")
         form.addRow(reinforcement_title)
         self.re_phi = QDoubleSpinBox()
         self.re_phi.setRange(4, 40)
         self.re_phi.setDecimals(0)
-        self.re_phi.setSuffix(" mm")
         self.re_legs = QSpinBox()
         self.re_legs.setRange(1, 10)
         self.re_s = QDoubleSpinBox()
         self.re_s.setRange(2, 100)
         self.re_s.setDecimals(1)
-        self.re_s.setSuffix(" cm")
         self.re_st = QDoubleSpinBox()
         self.re_st.setRange(0, 1000)
         self.re_st.setDecimals(2)
-        self.re_st.setSuffix(" cm")
         localize(self.re_st, "Ni podan", "setSpecialValueText")
-        localize_row(form, "Premer stremena", self.re_phi)
-        localize_row(form, "Število krakov", self.re_legs)
-        localize_row(form, "Razmik s", self.re_s)
-        localize_row(form, "Prečni razmik krakov", self.re_st)
+        for label, field, unit in (("Premer stremena", self.re_phi, "mm"), ("Število krakov", self.re_legs, ""),
+                                   ("Razmik s", self.re_s, "cm"), ("Prečni razmik krakov", self.re_st, "cm")):
+            engineering_row(form, label, field, unit=unit)
         form.addRow(self.report_checkbox)
 
         self.input_page = QScrollArea()
@@ -189,6 +172,7 @@ class ShearSlabWidget(QWidget):
         localize_tab(self.sections, self.result_page, "Rezultat", workspace_icon("chart"))
         self.visualization = ElementVisualization(self.task_def)
         self.drawing_workspace = DrawingWorkspace(self.sections, self.visualization, self)
+        result_layout.insertWidget(1, self.drawing_workspace.make_focus_button(), 0, Qt.AlignLeft)
 
         self.add_btn.clicked.connect(self.add_element)
         self.del_btn.triggered.connect(self.delete_element)

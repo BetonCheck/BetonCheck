@@ -10,6 +10,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtWidgets import QApplication
 
+from preview_support import wait_for_preview
+
 from betoncheck.core.calculation import calculate_element, current_status
 from betoncheck.core.models import Element, FAIL, INCOMPLETE, INVALID, PASS, Project, STALE, TaskInstance
 from betoncheck.core.models import load_project, project_path, save_project
@@ -126,6 +128,7 @@ class CalculationValidityTests(TestCase):
             set_ui_language(language)
             project.report_configuration.update(language=language)
             preview.render_preview()
+            wait_for_preview(self, preview)
             widget.retranslate_ui()
             overview.refresh()
             self.assertEqual(overview.shown_rows()[0].status, STALE)

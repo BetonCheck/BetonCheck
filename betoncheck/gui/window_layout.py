@@ -185,12 +185,21 @@ class AdaptiveRow(QWidget):
 class WorkspaceTabs(QTabWidget):
     """Keep inactive tabs from expanding the main window on smaller displays."""
 
+    def eventFilter(self, watched, event):
+        if watched is self.tabBar() and event.type() == QEvent.MouseButtonRelease and event.button() == Qt.MiddleButton:
+            index = watched.tabAt(event.position().toPoint())
+            if self.tabsClosable() and index >= 0:
+                self.tabCloseRequested.emit(index)
+                return True
+        return super().eventFilter(watched, event)
+
     def tabInserted(self, index):
         super().tabInserted(index)
         if not self.tabsClosable():
             return
         page = self.widget(index)
         bar = self.tabBar()
+        bar.installEventFilter(self)
         slot = QWidget(bar)
         layout = QHBoxLayout(slot)
         layout.setContentsMargins(2, 0, 4, 0)
@@ -237,7 +246,7 @@ class ProjectPage(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        compact = event.size().width() < 880
+        compact = event.size().width() < 1030
         if compact != self.compact:
             self.compact = compact
             self.compact_changed.emit(compact)

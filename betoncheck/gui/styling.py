@@ -217,7 +217,6 @@ QToolButton#panePlusButton {
 }
 QToolButton#panePlusButton:hover { background: $hover; border-color: $edge; }
 QToolButton#panePlusButton:pressed, QToolButton#panePlusButton:focus { background: $selected; border-color: $focus; }
-QToolButton#panePlusButton::menu-indicator { image: none; width: 0; height: 0; }
 QMenu#projectTabMenu::item { padding: 5px 16px 5px 10px; }
 QTabWidget#workspaceTabs::pane { border-top: 1px solid $edge; }
 QTabWidget#taskTabs::pane { border-bottom: 1px solid $edge; }

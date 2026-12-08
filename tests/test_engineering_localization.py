@@ -9,6 +9,8 @@ from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtWidgets import QApplication
 
+from preview_support import wait_for_preview
+
 from betoncheck.core.calculation import calculate_element
 from betoncheck.core.models import Element, INVALID, Project, TaskInstance
 from betoncheck.gui.concrete_check_widget import ConcreteCheckWidget
@@ -76,10 +78,16 @@ class EngineeringLocalizationTests(unittest.TestCase):
                         buffer.open(QIODevice.ReadOnly)
                         document = QPdfDocument()
                         document.load(buffer)
+                        self.assertIn(name, document.getAllText(0).text().lower())
+                        contents = document.getAllText(1).text().lower()
+                        self.assertIn("contents" if pdf == "en" else "kazalo vsebine", contents)
                         text = document_text(document)
                         document.close()
+                        self.assertIn("01.01", text)
                         self.assertIn(name, text)
                         self.assertIn(sample, text)
+                        if detailed:
+                            self.assertIn("calculation procedure" if pdf == "en" else "računski postopek", text)
                         if pdf == "en":
                             self.assertIn("slab shear check", text)
                             self.assertIn("nonlinear fibre analysis", text)
@@ -89,6 +97,7 @@ class EngineeringLocalizationTests(unittest.TestCase):
                             self.assertIn("nelinearni lamelni račun", text)
                 editor = ReportEditor(project, lambda: directory, lambda: (True, True))
                 editor.render_preview()
+                wait_for_preview(self, editor)
                 self.assertIn(name, document_text(editor.document))
                 editor.close()
         self.assertEqual([task.elements[0].status for task in tasks], statuses)

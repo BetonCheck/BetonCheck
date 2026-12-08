@@ -5,19 +5,74 @@ import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import QBuffer, QIODevice, QPointF, QSignalBlocker, Qt, QTimer, Signal
+from PySide6.QtCore import QBuffer, QIODevice, QObject, QPointF, QRunnable, QSignalBlocker, QThreadPool, Qt, QTimer, Signal, Slot
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QHBoxLayout, QLabel, QPushButton, QSpinBox,
+    QAbstractItemView, QCheckBox, QComboBox, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSpinBox,
     QSplitter, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
+from shiboken6 import isValid
 
 from betoncheck.gui.ui_language import localize, localize_item
+from betoncheck.gui.commands import menu_command
+from betoncheck.gui.table_layout import WrappedTreeLabels
+from betoncheck.gui.window_layout import AdaptiveRow
+from betoncheck.core.calculation import current_status
 from betoncheck.localization import LANGUAGES, language_code, tr
 from betoncheck.reporting.pdf_report import build_project_report_pdf
 from betoncheck.reporting.report_selection import REPORT_LEVELS, prepare_report, report_level
 from betoncheck.gui.styling import UI_METRICS
+from betoncheck.tasks.registry import all_tasks
+
+
+class PreviewSignals(QObject):
+    finished = Signal(int, object, object)
+
+
+class PreviewWorker(QRunnable):
+    def __init__(self, revision, report):
+        super().__init__()
+        self.revision = revision
+        self.report = report
+        self.signals = PreviewSignals()
+
+    def run(self):
+        data = None
+        try:
+            with TemporaryDirectory(prefix="betoncheck-preview-") as directory:
+                path = Path(directory) / "Predogled.pdf"
+                build_project_report_pdf(path, self.report, include_sketches=self.report["report_sketches"])
+                data = path.read_bytes()
+        except Exception:
+            logging.getLogger(__name__).exception("Report preview failed")
+        try:
+            self.signals.finished.emit(self.revision, self.report, data)
+        except RuntimeError:
+            # Qt can destroy the signal source when exiting during an optional preview.
+            if isValid(self.signals):
+                raise
+
+
+class ExportSignals(QObject):
+    finished = Signal(object, object)
+
+
+class ExportWorker(QRunnable):
+    def __init__(self, path, report):
+        super().__init__()
+        self.path = path
+        self.report = report
+        self.signals = ExportSignals()
+
+    def run(self):
+        error = None
+        try:
+            build_project_report_pdf(self.path, self.report, include_sketches=self.report["report_sketches"],
+                                     replace_existing=False)
+        except Exception as exc:
+            error = exc
+        self.signals.finished.emit(self.path, error)
 
 
 class ChapterTree(QTreeWidget):
@@ -49,6 +104,10 @@ class ReportEditor(QWidget):
         self.compact = None
         self.wide_visibility = [True, True]
         self.rendered_report = None
+        self._preview_revision = 0
+        self._preview_active = False
+        self._preview_queued = False
+        self._preview_notice = ""
         self.document = QPdfDocument(self)
         self.buffer = QBuffer(self)
         self.timer = QTimer(self)
@@ -58,9 +117,13 @@ class ReportEditor(QWidget):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 8, 10, 8)
-        bar = QHBoxLayout()
+        navigation, commands = QWidget(), QWidget()
+        bar, command_bar = QHBoxLayout(navigation), QHBoxLayout(commands)
+        bar.setContentsMargins(0, 0, 0, 0)
+        command_bar.setContentsMargins(0, 0, 0, 0)
         bar.addWidget(localize(QLabel(""), "Stran"))
         self.page = QSpinBox()
+        self.page.setMaximumWidth(76)
         localize(self.page, "Številka strani", "setAccessibleName")
         self.page.valueChanged.connect(self.navigate)
         bar.addWidget(self.page)
@@ -81,12 +144,15 @@ class ReportEditor(QWidget):
             button.setChecked(True)
             button.toggled.connect(lambda visible, index=index: self.toggle_pane(index, visible))
             self.pane_buttons.append(button)
-            bar.addWidget(button)
+            command_bar.addWidget(button)
         self.export = localize(QPushButton(""), "Izvozi PDF")
         self.export.setObjectName("primaryButton")
+        self.export.setEnabled(False)
         self.export.clicked.connect(self.export_requested)
-        bar.addWidget(self.export)
-        layout.addLayout(bar)
+        command_bar.addWidget(self.export)
+        toolbar = AdaptiveRow(navigation, commands)
+        toolbar.box.setStretch(0, 1)
+        layout.addWidget(toolbar)
 
         self.panes = QSplitter(Qt.Horizontal)
         self.panes.setHandleWidth(UI_METRICS["pane_gap"])
@@ -96,11 +162,15 @@ class ReportEditor(QWidget):
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(0, 0, 8, 0)
         self.tree = ChapterTree()
+        WrappedTreeLabels(self.tree)
+        self.tree.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         localize(self.tree, "Poglavja in elementi", "setHeaderLabel")
         self.tree.setDragDropMode(QAbstractItemView.InternalMove)
         self.tree.setDefaultDropAction(Qt.MoveAction)
         self.tree.reordered.connect(self.store_order)
         self.tree.itemChanged.connect(self.change_inclusion)
+        self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self.show_chapter_menu)
         self.tree.currentItemChanged.connect(self.sync_chapter_level)
         left_layout.addWidget(self.tree, 1)
         ordering = QHBoxLayout()
@@ -159,8 +229,16 @@ class ReportEditor(QWidget):
         self.status.setWordWrap(True)
         right_layout.addWidget(self.status)
         right_layout.addStretch()
-        self.panes.addWidget(right)
-        self.pane_widgets = [left, right]
+        settings = QScrollArea()
+        settings.setFrameShape(QScrollArea.NoFrame)
+        settings.setWidgetResizable(True)
+        settings.setWidget(right)
+        min_settings = right.minimumSizeHint().width() + settings.verticalScrollBar().sizeHint().width()
+        settings.setMinimumWidth(min_settings)
+        self.preview.setMinimumWidth(178)
+        left.setMinimumWidth(165)
+        self.panes.addWidget(settings)
+        self.pane_widgets = [left, settings]
         self.panes.setStretchFactor(1, 1)
         self.panes.splitterMoved.connect(self.remember_pane_widths)
 
@@ -193,7 +271,8 @@ class ReportEditor(QWidget):
         self.size_panes()
 
     def size_panes(self):
-        left, right = (width if button.isChecked() else 0 for width, button in zip(self.pane_widths, self.pane_buttons))
+        left, right = (max(width, pane.minimumWidth()) if button.isChecked() else 0
+                       for width, pane, button in zip(self.pane_widths, self.pane_widgets, self.pane_buttons))
         area = self.panes.width()
         self.panes.setSizes([left, max(180, area - left - right), right])
 
@@ -212,6 +291,7 @@ class ReportEditor(QWidget):
 
     def retranslate_ui(self):
         tasks = {task.id: task for task in self.project.tasks}
+        definitions = all_tasks()
         with QSignalBlocker(self.tree):
             for index in range(self.tree.topLevelItemCount()):
                 chapter = self.tree.topLevelItem(index)
@@ -226,9 +306,11 @@ class ReportEditor(QWidget):
                     child = chapter.child(row)
                     _, element_id = child.data(0, Qt.UserRole)
                     if element := elements.get(element_id):
-                        child.setText(0, f"{element.name} · {tr(element.status)}")
+                        child.setText(0, self.element_title(definitions.get(task.definition_id), element))
                         child.setToolTip(0, child.text(0))
-        if self.rendered_report is not None:
+        if self._preview_notice:
+            self.status.setText(tr(self._preview_notice))
+        elif self.rendered_report is not None:
             self.show_omissions(self.rendered_report)
 
     def refresh(self):
@@ -242,10 +324,15 @@ class ReportEditor(QWidget):
             self.interaction_diagrams.setChecked(self.config.get("interaction_diagrams", True))
             self.language.setCurrentIndex(self.language.findData(language_code(self.config.get("language"))))
         tasks = {task.id: task for task in self.project.tasks}
+        definitions = all_tasks()
         order = dict.fromkeys([*self.config.get("order", []), *tasks])
         chapters = self.config.get("chapters", {})
         current = self.tree.currentItem()
         selected = current.data(0, Qt.UserRole) if current else None
+        expanded = {item.data(0, Qt.UserRole)[0] for index in range(self.tree.topLevelItemCount())
+                    if (item := self.tree.topLevelItem(index)).isExpanded()}
+        scroll = self.tree.verticalScrollBar()
+        position = scroll.value()
         with QSignalBlocker(self.tree):
             self.tree.clear()
             for task_id in order:
@@ -254,9 +341,10 @@ class ReportEditor(QWidget):
                 task = tasks[task_id]
                 options = chapters.get(task.id, {})
                 parent = self.add_item(self.tree, tr(task.title), (task.id, None), task.include_in_report)
+                parent.setExpanded(task.id in expanded)
                 excluded = options.get("excluded_elements", [])
                 for element in task.elements:
-                    title = f"{element.name} · {tr(element.status)}"
+                    title = self.element_title(definitions.get(task.definition_id), element)
                     child = self.add_item(parent, title, (task.id, element.id), element.id not in excluded)
                     child.setFlags(child.flags() & ~Qt.ItemIsDragEnabled)
                     if child.data(0, Qt.UserRole) == selected:
@@ -266,8 +354,14 @@ class ReportEditor(QWidget):
                     self.tree.setCurrentItem(parent)
             if self.tree.currentItem() is None and self.tree.topLevelItemCount():
                 self.tree.setCurrentItem(self.tree.topLevelItem(0))
+            self.tree.doItemsLayout()
+            scroll.setValue(position)
         self.sync_chapter_level()
-        self.timer.start()
+        self.schedule_preview()
+
+    @staticmethod
+    def element_title(definition, element):
+        return f"{element.name} · {tr(current_status(definition, element))}"
 
     @staticmethod
     def add_item(parent, title, ids, checked):
@@ -309,6 +403,57 @@ class ReportEditor(QWidget):
             self.tree.setCurrentItem(item)
             self.store_order()
 
+    def show_chapter_menu(self, point):
+        item = self.tree.itemAt(point)
+        if item is None:
+            return
+        self.tree.setCurrentItem(item)
+        task_id, element_id = item.data(0, Qt.UserRole)
+        checked = item.checkState(0) == Qt.Checked
+        menu = QMenu(self.tree)
+        menu_command(menu, "Izključi iz poročila" if checked else "Vključi v poročilo PDF",
+                     lambda: item.setCheckState(0, Qt.Unchecked if checked else Qt.Checked))
+        if element_id is None:
+            row = self.tree.indexOfTopLevelItem(item)
+            menu_command(menu, "Premakni gor", lambda: self.move_chapter(-1), enabled=row > 0)
+            menu_command(menu, "Premakni dol", lambda: self.move_chapter(1), enabled=row + 1 < self.tree.topLevelItemCount())
+            menu.addSeparator()
+            levels = localize(menu.addMenu(""), "Stopnja podrobnosti", "setTitle")
+            for value, label in (("", "Po nastavitvi poročila"), *REPORT_LEVELS):
+                menu_command(levels, label, lambda level=value: self.set_chapter_level(task_id, level))
+            options = self.config.get("chapters", {}).get(task_id, {})
+            sketches = localize(menu.addMenu(""), "Skice poglavja", "setTitle")
+            for value, label in ((None, "Po nastavitvi poročila"), (True, "Vključi skice"), (False, "Izključi skice")):
+                action = menu_command(sketches, label, lambda setting=value: self.set_chapter_sketches(task_id, setting))
+                action.setCheckable(True)
+                action.setChecked(options.get("sketches") is value)
+            page_break = options.get("page_break_before", False)
+            menu_command(menu, "Odstrani prelom strani" if page_break else "Prelom strani pred poglavjem",
+                         lambda: self.set_chapter_page_break(task_id, not page_break))
+        menu.exec(self.tree.viewport().mapToGlobal(point))
+        menu.deleteLater()
+
+    def set_chapter_level(self, task_id, level):
+        self.chapter_options(task_id)["level"] = level
+        self.sync_chapter_level()
+        self.apply_configuration()
+
+    def set_chapter_page_break(self, task_id, enabled):
+        options = self.chapter_options(task_id)
+        if enabled:
+            options["page_break_before"] = True
+        else:
+            options.pop("page_break_before", None)
+        self.apply_configuration()
+
+    def set_chapter_sketches(self, task_id, enabled):
+        options = self.chapter_options(task_id)
+        if enabled is None:
+            options.pop("sketches", None)
+        else:
+            options["sketches"] = enabled
+        self.apply_configuration()
+
     def store_order(self):
         self.config["order"] = [self.tree.topLevelItem(row).data(0, Qt.UserRole)[0]
                                 for row in range(self.tree.topLevelItemCount())]
@@ -324,8 +469,7 @@ class ReportEditor(QWidget):
 
     def store_chapter_level(self):
         if item := self.tree.currentItem():
-            self.chapter_options(item.data(0, Qt.UserRole)[0])["level"] = self.chapter_level.currentData()
-            self.apply_configuration()
+            self.set_chapter_level(item.data(0, Qt.UserRole)[0], self.chapter_level.currentData())
 
     def store_setting(self, key, value):
         self.config[key] = value
@@ -333,7 +477,21 @@ class ReportEditor(QWidget):
 
     def apply_configuration(self):
         self.changed.emit()
+        self.schedule_preview()
+
+    def schedule_preview(self):
+        self._preview_revision += 1
         self.timer.start()
+
+    @property
+    def preview_pending(self):
+        return self.timer.isActive() or self._preview_active
+
+    def closeEvent(self, event):
+        self.timer.stop()
+        self._preview_revision += 1
+        self._preview_queued = False
+        super().closeEvent(event)
 
     def set_zoom(self, scale):
         if scale > 0:
@@ -356,17 +514,37 @@ class ReportEditor(QWidget):
 
     def render_preview(self):
         self.timer.stop()
+        self._preview_revision += 1
+        if self._preview_active:
+            self._preview_queued = True
+            return
+        self._preview_queued = False
         sketches, detailed = self.defaults()
         report = prepare_report(self.project.to_dict(), self.project_directory(), sketches=sketches, detailed=detailed)
         if report == self.rendered_report and self.document.status() == QPdfDocument.Status.Ready:
+            self._set_preview_notice("")
+            self.export.setEnabled(True)
+            self.show_omissions(report)
             return
         self.export.setEnabled(False)
+        self._preview_active = True
+        self._set_preview_notice("Priprava predogleda PDF …")
+        worker = PreviewWorker(self._preview_revision, deepcopy(report))
+        worker.signals.finished.connect(self._receive_preview, Qt.QueuedConnection)
+        QThreadPool.globalInstance().start(worker)
+
+    @Slot(int, object, object)
+    def _receive_preview(self, revision, report, data):
+        self._preview_active = False
+        if revision != self._preview_revision:
+            if self._preview_queued and not self.timer.isActive():
+                self.render_preview()
+            return
+        if data is None:
+            self._preview_failed()
+            return
         previous_page = self.page.value()
         try:
-            with TemporaryDirectory(prefix="betoncheck-preview-") as directory:
-                path = Path(directory) / "Predogled.pdf"
-                build_project_report_pdf(path, report, include_sketches=report["report_sketches"])
-                data = path.read_bytes()
             self.preview.setDocument(None)
             self.document.close()
             self.buffer.close()
@@ -376,19 +554,27 @@ class ReportEditor(QWidget):
             if self.document.status() != QPdfDocument.Status.Ready:
                 raise ValueError(f"PDF · {self.document.error().name}")
             self.preview.setDocument(self.document)
-            self.rendered_report = deepcopy(report)
+            self.rendered_report = report
         except Exception:
-            logging.getLogger(__name__).exception("Report preview failed")
+            logging.getLogger(__name__).exception("Could not display the report preview")
             self.document.close()
             self.page_count.clear()
-            self.status.setText(tr("Predogleda PDF ni mogoče pripraviti. Podrobnosti so v diagnostičnem dnevniku."))
+            self._preview_failed()
             return
         count = self.document.pageCount()
         self.page.setRange(1, count)
         self.page_count.setText(f"/ {count}")
         self.navigate(min(previous_page, count))
         self.export.setEnabled(True)
+        self._set_preview_notice("")
         self.show_omissions(report)
+
+    def _set_preview_notice(self, message):
+        self._preview_notice = message
+        self.status.setText(tr(message))
+
+    def _preview_failed(self):
+        self._set_preview_notice("Predogleda PDF ni mogoče pripraviti. Podrobnosti so v diagnostičnem dnevniku.")
 
     def show_omissions(self, report):
         omitted = report["omitted_elements"]

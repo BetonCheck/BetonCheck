@@ -2,19 +2,19 @@
 
 from pathlib import Path
 import re
+from threading import Lock
 from xml.sax.saxutils import escape
 
-from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from betoncheck.reporting.report_theme import INK, MATH_LEADING, MATH_SIZE, MUTED, plain_block
+
 
 _FONT = "BetonCheckEquation"
-INK = colors.HexColor("#172944")
-MUTED = colors.HexColor("#4b6078")
-RULE = colors.HexColor("#bccada")
+_font_lock = Lock()
 GREEK = dict(zip(
     ("alpha", "beta", "gamma", "delta", "Delta", "epsilon", "eta", "theta", "kappa", "lambda",
      "nu", "xi", "pi", "rho", "sigma", "phi", "psi", "zeta"),
@@ -46,15 +46,16 @@ _PAIRS = {"(": ")", "[": "]", "{": "}"}
 
 
 def equation_font() -> str:
-    if _FONT not in pdfmetrics.getRegisteredFontNames():
-        path = Path(__file__).with_name("fonts") / "DejaVuSans.ttf"
-        pdfmetrics.registerFont(TTFont(_FONT, str(path)))
+    with _font_lock:
+        if _FONT not in pdfmetrics.getRegisteredFontNames():
+            path = Path(__file__).with_name("fonts") / "DejaVuSans.ttf"
+            pdfmetrics.registerFont(TTFont(_FONT, str(path)))
     return _FONT
 
 
-def formula_style(*, size: float = 11, alignment: int = 0) -> ParagraphStyle:
+def formula_style(*, size: float = MATH_SIZE, alignment: int = 0) -> ParagraphStyle:
     return ParagraphStyle(
-        "BetonCheckFormula", fontName=equation_font(), fontSize=size, leading=size * 1.4,
+        "BetonCheckFormula", fontName=equation_font(), fontSize=size, leading=size * MATH_LEADING / MATH_SIZE,
         alignment=alignment, textColor=INK, splitLongWords=False,
     )
 
@@ -129,7 +130,7 @@ def standalone_fraction(formula: str) -> tuple[str, str, str] | None:
     if not lhs or not numerator or not denominator:
         return None
     # A trailing EC reference or explanatory phrase remains inline instead of becoming a denominator.
-    symbols = r"[\w.,]+"
+    symbols = r"(?:[\w.,]+|[+−-]?\d+(?:[.,]\d+)?\u00a0[\w°µ²³⁴]+)"
     if not (
         re.fullmatch(symbols, denominator)
         or denominator[:1] in _PAIRS and denominator.endswith(_PAIRS[denominator[0]])
@@ -139,36 +140,47 @@ def standalone_fraction(formula: str) -> tuple[str, str, str] | None:
     return lhs, numerator, denominator
 
 
-def fraction_equation(left: str, numerator: str, denominator: str, right: str, width: float, *, formatted=True):
+def measurement_markup(text: str) -> str:
+    value = re.fullmatch(r"([-−+]?\d+(?:[.,]\d+)?)[eE]([+-]?\d+)(.*)", text)
+    if value:
+        magnitude, exponent, unit = value.groups()
+        return f"{escape(magnitude)} × 10<super>{int(exponent)}</super>{escape(unit.replace(' ', chr(160)))}"
+    return escape(text.replace(" ", "\u00a0"))
+
+
+def fraction_equation(left: str, numerator: str, denominator: str, right: str, width: float, *, formatted=True,
+                      symbolic=None):
     """Return a print-ready stacked fraction when it fits the available line."""
     font = equation_font()
-    size = 11
-    widths = [pdfmetrics.stringWidth(text, font, size) for text in (left, numerator, denominator, right)]
-    columns = [widths[0] + 20, max(widths[1:3]) + 18, widths[3] + 22 if right else 2]
+    def measure(text):
+        return pdfmetrics.stringWidth(text, font, MATH_SIZE)
+
+    groups = [(numerator, denominator, math_markup if formatted else measurement_markup)]
+    if symbolic:
+        groups.insert(0, (*symbolic, math_markup))
+    cells = [Paragraph(math_markup(left), formula_style(alignment=2))]
+    columns = [measure(left) + 10]
+    for top, bottom, markup in groups:
+        cell_width = max(measure(top), measure(bottom)) + 12
+        fraction = Table([[Paragraph(markup(value), formula_style(alignment=1))] for value in (top, bottom)],
+                         colWidths=[cell_width], style=[
+                             ("LINEBELOW", (0, 0), (0, 0), 0.55, INK),
+                             ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                         ])
+        cells.append(fraction)
+        columns.append(cell_width)
+        if symbolic and len(cells) == 2:
+            cells.append(Paragraph("=", formula_style(alignment=1)))
+            columns.append(16)
+    if right:
+        cells.append(Paragraph(escape(right), formula_style()))
+        columns.append(measure(right) + 12)
     if sum(columns) > width:
         return None
-    plain = math_markup if formatted else escape
-    fraction = Table([
-        [Paragraph(plain(numerator), formula_style(alignment=1))],
-        [Paragraph(plain(denominator), formula_style(alignment=1))],
-    ], colWidths=[columns[1]])
-    fraction.setStyle(TableStyle([
-        ("LINEBELOW", (0, 0), (0, 0), 0.65, INK),
-        ("TOPPADDING", (0, 0), (-1, -1), 0.5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0.5),
-    ]))
-    line = Table([[
-        Paragraph(math_markup(left), formula_style(alignment=2)),
-        fraction,
-        Paragraph(escape(right), formula_style()) if right else "",
-    ]], colWidths=columns, hAlign="LEFT")
-    line.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (1, 0), (1, 0), 0),
-        ("RIGHTPADDING", (1, 0), (1, 0), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-    ]))
+    line = Table([cells], colWidths=columns, hAlign="LEFT", style=plain_block())
+    line.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                              ("RIGHTPADDING", (0, 0), (0, 0), 4),
+                              ("LEFTPADDING", (-1, 0), (-1, 0), 4 if right else 0)]))
     return line
 
 
@@ -180,6 +192,9 @@ def equation_flowable(formula: str, width: float):
         suffix = formula[at + 1:].strip()
         if suffix and suffix[0].islower() and not any(op in suffix for op in ("=", "≤", "≥", "×", "/")):
             expression, note = formula[:at], suffix
+    clause = re.search(r"\s+(\((?:EC[02]\s+)?\d+(?:\.\d+)+(?:[a-zA-Z])?\))$", expression)
+    if clause:
+        expression, note = expression[:clause.start()], "  ".join(filter(None, (clause.group(1), note)))
     fraction = standalone_fraction(expression)
     if fraction is not None:
         lhs, numerator, denominator = fraction
@@ -190,8 +205,5 @@ def equation_flowable(formula: str, width: float):
             explanation = formula_style(size=8)
             explanation.textColor = MUTED
             return Table([[line], [Paragraph(escape(note), explanation)]], colWidths=[width],
-                         style=[("TOPPADDING", (0, 0), (-1, -1), 0.5),
-                                ("BOTTOMPADDING", (0, 0), (-1, -1), 0.5),
-                                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                                ("RIGHTPADDING", (0, 0), (-1, -1), 0)])
+                         style=plain_block(bottom=0.5))
     return Paragraph(math_markup(formula), formula_style())

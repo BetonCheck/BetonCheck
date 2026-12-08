@@ -6,12 +6,15 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QIODevice, QRect
+from PySide6.QtCore import QBuffer, QIODevice, QPoint, QRect, Qt
 from PySide6.QtPdf import QPdfDocument
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QTabBar, QTabWidget, QToolButton, QWidget
 
+from preview_support import wait_for_preview
+
 from betoncheck.core.calculation import calculate_element
-from betoncheck.core.models import Element, Project, TaskInstance
+from betoncheck.core.models import Element, Project, TaskInstance, save_project
 from betoncheck.gui.main_window import MainWindow
 from betoncheck.gui.results_overview import ResultsOverview
 from betoncheck.gui.styling import apply_application_style
@@ -120,6 +123,79 @@ class WorkspacePresentationTests(unittest.TestCase):
         self.assertEqual(overview.shown_rows(), [])
         overview.close()
 
+    def test_result_layout_restores_dragged_split_and_columns(self):
+        def drag(widget, start, distance):
+            end = start + QPoint(distance, 0)
+            QTest.mousePress(widget, Qt.LeftButton, pos=start)
+            QTest.mouseMove(widget, end)
+            QTest.mouseRelease(widget, Qt.LeftButton, pos=end)
+            QTest.qWait(50)
+
+        def open_beam(window, folder, project, revision):
+            window._startup_monitor_applied = True
+            window._maximize_on_first_show = False
+            window.resize(1540, 850)
+            window.show()
+            window.open_project_in_workspace(folder, project, revision)
+            ws = window._current_workspace()
+            window.open_task(project.tasks[0].id, ws)
+            editor = ws.ui.task_tabs.currentWidget()
+            editor.show_results()
+            QTest.qWait(55)
+            return editor
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("betoncheck.gui.main_window.appdata_dir", return_value=root):
+                definition = get("rc_beam")
+                element = Element(inputs=definition.default_element_inputs(), chosen_reinf=definition.default_chosen_reinf())
+                calculate_element(definition, element)
+                project = Project(tasks=[TaskInstance(definition_id="rc_beam", title=definition.meta.name, elements=[element])])
+                folder = root / "layout-project"
+                revision = save_project(folder, project)
+                window = MainWindow()
+                editor = open_beam(window, folder, project, revision)
+                workspace = editor.drawing_workspace
+                divider = workspace.divider
+                before = divider.sizes()
+                self.assertGreater(before[1], 390)
+                handle = divider.handle(1)
+                drag(handle, handle.rect().center(), -100)
+                split = divider.sizes()
+                self.assertGreater(split[1], before[1] + 45)
+                workspace.focus_button.click()
+                QTest.qWait(50)
+                self.assertFalse(workspace.drawing_host.isVisible())
+                self.assertFalse(editor.result_columns.compact)
+                workspace.focus_button.click()
+                QTest.qWait(50)
+                self.assertEqual(divider.sizes(), split)
+
+                table = editor.results
+                header = table.horizontalHeader()
+                original = header.sectionSize(0)
+                position = QPoint(header.sectionViewportPosition(0) + original - 2, header.height() // 2)
+                drag(header.viewport(), position, -42)
+                resized = header.sectionSize(0)
+                self.assertLess(resized, original - 20)
+                stored = editor.result_columns.preferences.copy()
+                self.assertEqual(header.length(), table.viewport().width())
+                window.close()
+                QTest.qWait(50)
+
+                restored = MainWindow()
+                editor = open_beam(restored, folder, project, revision)
+                self.assertEqual(editor.drawing_workspace.divider.sizes(), split)
+                self.assertEqual(editor.result_columns.preferences, stored)
+                header = editor.results.horizontalHeader()
+                self.assertEqual(header.sectionSize(0), resized)
+                edge = QPoint(header.sectionSize(0) - 2, header.height() // 2)
+                QTest.mouseDClick(header.viewport(), Qt.LeftButton, pos=edge)
+                QTest.qWait(55)
+                self.assertEqual(editor.result_columns.preferences[0], 0)
+                self.assertEqual(header.sectionSize(0), original)
+                restored.close()
+
     def test_live_language_changes_headers_and_icons_on_existing_tabs(self):
         with TemporaryDirectory() as directory:
             path = Path(directory)
@@ -140,6 +216,7 @@ class WorkspacePresentationTests(unittest.TestCase):
                 report = tabs.currentWidget()
                 report.refresh()
                 report.render_preview()
+                wait_for_preview(self, report)
                 original_document = report.rendered_report
                 chapter = report.tree.topLevelItem(0)
                 chapter.setExpanded(True)
@@ -189,7 +266,7 @@ class WorkspacePresentationTests(unittest.TestCase):
                 text = " ".join(" ".join(document.getAllText(i).text().split()) for i in range(document.pageCount()))
                 self.assertIn("Structural calculation report", text)
                 self.assertIn("Concrete compressive stress", text)
-                self.assertIn("cross-section", text)
+                self.assertIn("cross-section", text.lower())
                 self.assertEqual(tr("Izvozi PDF"), "Izvozi PDF")
             finally:
                 document.close()

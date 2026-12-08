@@ -1,6 +1,18 @@
 # Naslednji razvojni cikel BetonChecka
 
-Dopolnitev po ciklu 8 · točke 1–3 (P0), povezave opozoril, ločen izbor diagramov N–M in poenotenje zavihkov z gumbom **+** so izvedeni. Spodnje scenarije ohrani kot regresijska merila. Pri naslednjem ciklu nadaljuj s preostalimi nalogami iz [ROADMAP.md](ROADMAP.md) ali po novejši uporabnikovi zahtevi. Distribucijsko ugotovitev R05 preveri ločeno z uradno politiko različic.
+Dopolnitev po ciklu 16 · ohrani regresije za vse velikosti oken, večvrstični prikaz tabel, dvojni klik in obnovo širin po ponovnem zagonu. Ko je na voljo fizični drugi monitor z drugačnim DPI, preizkusi prenos glavnega ter ločenega projektnega okna med zaslonoma z odprtimi rezultati in PDF-jem.
+
+Dopolnitev po ciklu 15 · kontekstni meniji, prenos kontrol in obnova shranjenih projektnih zavihkov so preizkušeni v obeh jezikih. Za naslednjo iteracijo pripravi preizkus prekinitve med urejanjem dveh projektov. Kot ločeno uporabniško datoteko dodaj časovno označen obnovitveni posnetek z osnovno revizijo projekta. Ob obnovi prikaži izbiro kopije, kadar se je diskovna revizija medtem spremenila. Preveri tudi normalno shranjevanje in namerno zapiranje brez shranjevanja ter ponovi preizkus z zaklenjeno mapo.
+
+Dopolnitev po ciklu 14 · PDF uporablja projektno podmapo **Poročila**, zaščito pred prepisom in skupno predlogo. Širine računskih in projektnih vnosov so omejene, projektni obrazec pa prehaja med enim in dvema stolpcema. Spodnje scenarije ohrani kot regresijska merila. Pri naslednjem ciklu upoštevaj stanje v [ROADMAP.md](ROADMAP.md).
+
+Naslednja preveritev poročanja · pripravi projekt z vsaj 100 elementi, dolgimi oznakami in mešanimi ravnmi izpisa. Izmeri čas dveh prehodov gradnje kazala, preveri številke in povezave čez prelome strani ter primerjaj predogled in izvoz. Poišči ponovljive primere, v katerih slika porabi več strani, in izboljšaj prelom brez zmanjšanja berljivosti oznak osi.
+
+## Naslednja izvedba · grafično urejanje armature
+
+- Preglej urejanje slojev armature na skici pravokotnega prereza. Omogoči hitro izbiro zgornje ali spodnje armature in prehod do njenega odmika, premera ter števila palic. Uporabi ista vhodna polja, validacijo in zgodovino razveljavitev kot obrazec.
+- Pokrij spremembo s skice, preklop jezika in samodejni ponovni račun. Pri neveljavnem vnosu skica ohrani zadnjo veljavno geometrijo. Pri veljavnem vnosu se morajo polja, skica in objavljeni rezultat ujemati. Pri razveljavitvi se sprememba vidno obnovi.
+- Pri naslednjem namiznem pregledu preveri še fizični premik in odklop med zaslonoma z različnim DPI, ko sta taka zaslona na voljo. Računske metode ohrani kot regresijsko osnovo.
 
 Izvedi prednostne popravke iz [PROGRAM_REVIEW.md](PROGRAM_REVIEW.md). Cilj cikla je preprečiti lažno pozitivne statuse ter zagotoviti, da projekt, pregled rezultatov in PDF prikazujejo isto trenutno kontrolo. Delaj v `C:/BCK/BetonCheck/Beton`. Pred posegom preberi razvojni dnevnik, stanje Git in teste. Delovno drevo že vsebuje spremembe. Za reprodukcijo uporabi začasne kopije projektov in pomožne datoteke. Izdajo in uporabljene parametre standarda uporabljaj iz preverjenega projektnega profila.
 
