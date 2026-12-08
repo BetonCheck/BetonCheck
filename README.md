@@ -46,13 +46,9 @@ V VS Code izberite **BetonCheck – lokalni razvoj** in namestitev Python, v kat
 
 ---
 
-## Monetization scaffold (pripravljeno, ni v uporabi)
+## Aktivacija BetonChecka
 
-- `betoncheck/licensing/` vsebuje scaffold (interface + free/server provider), da kasneje dodaš licenčni server z minimalnimi spremembami.
-- `server_future/` vsebuje FastAPI skeleton, ki ga lahko nadgradiš v poln licenčni server.
-- Default način je FREE. Kasneje (monetizacija) boš lahko uporabil:
-  - `BETONCHECK_MODE=paid`
-  - `BETONCHECK_LICENSE_SERVER_URL=http://127.0.0.1:8000`
+Licenčni ključ iz BetonCheckAdmin odpre vse računske module. Ob prvem zagonu ga prilepite v aktivacijsko okno. Stanje in veljavnost lahko pozneje pregledate v **O programu → Licenca**. Za postavitev API-ja, začasno delo brez povezave in migracijo glejte [Licenčni sistem](LICENSE_SYSTEM.md).
 
 ## Kontrole MSN in MSU
 

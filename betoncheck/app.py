@@ -7,12 +7,9 @@ import sys
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from betoncheck.core.update_storage import appdata_dir
-from betoncheck.gui.main_window import MainWindow
 from betoncheck.gui.project_instance import ProjectInstance, is_project_argument
-from betoncheck.gui.ui_language import install_language, localize
+from betoncheck.gui.ui_language import install_language
 from betoncheck.localization import language_code, tr
-from betoncheck.update_manager import UpdateManager, UpdateConfig, UpdateError
-from betoncheck.versioning import APP_VERSION
 
 def main():
     parser = argparse.ArgumentParser(description="BetonCheck")
@@ -28,7 +25,7 @@ def main():
         try:
             register_project_files(settings_dir, sys.argv[0])
         except OSError as error:
-            QMessageBox.critical(None, "BetonCheck", str(error))
+            print(str(error), file=sys.stderr)
             sys.exit(1)
         return
     try:
@@ -46,37 +43,9 @@ def main():
         QMessageBox.warning(None, "BetonCheck", str(error))
         return
 
-    um = UpdateManager(UpdateConfig())
-
-    try:
-        res = um.check_local_policy(args.local_version_policy) if args.local_version_policy else um.check_on_startup()
-    except UpdateError as ex:
-        QMessageBox.critical(None, "BetonCheck", tr(str(ex)))
-        return
-
-    if res.latest_available:
-        QMessageBox.information(
-            None,
-            "BetonCheck",
-            tr("Na voljo je nova verzija: {latest} (trenutna {current}).", latest=res.latest_available, current=APP_VERSION),
-        )
-
-    w = MainWindow()
-    if args.local_version_policy:
-        localize(w, "BetonCheck · razvojni zagon", "setWindowTitle")
-    w.show()
-    def open_projects(documents):
-        if not documents:
-            w.showNormal() if w.isMinimized() else w.show()
-            w.raise_()
-            w.activateWindow()
-        for path in documents:
-            w._open_project_path(path)
-
-    instance.requested.connect(open_projects)
-    open_projects(paths)
-    if res.source == "cache":
-        w.statusBar().showMessage(tr("Spletna politika ni dosegljiva. Uporabljena je zadnja veljavna politika različic."), 10000)
-
+    from betoncheck.gui.startup import Startup
+    startup = Startup(app, settings_dir, args.local_version_policy, paths)
+    instance.requested.connect(startup.accept_documents)
+    startup.start()
     sys.exit(app.exec())
 

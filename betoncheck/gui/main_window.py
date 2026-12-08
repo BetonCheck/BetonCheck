@@ -819,6 +819,8 @@ class MainWindow(QMainWindow):
         a_version = localize(QAction("", self), "Različica programa")
         a_version.triggered.connect(self.show_version_info)
         aboutm.addAction(a_version)
+        self.license_action = localize(QAction("", self), "Licenca")
+        aboutm.addAction(self.license_action)
 
     def _build_settings_menu(self, menu: QMenu):
         language_menu = localize(menu.addMenu(""), "Jezik", "setTitle")
