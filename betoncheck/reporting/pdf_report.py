@@ -15,7 +15,7 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import Flowable, Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from reportlab.platypus.tableofcontents import TableOfContents
 
-from betoncheck.core.models import INCOMPLETE, INVALID, RESULT_STATUSES, STALE, UNSUPPORTED
+from betoncheck.core.models import INCOMPLETE, INVALID, RESULT_STATUSES, STALE, UNSUPPORTED, project_authors
 from betoncheck.localization import report_language, report_tr
 from betoncheck.reporting.compact_report import (
     calculation_chapter, checks_for, governing_check, status_badge,
@@ -121,11 +121,9 @@ def _build_project_report_pdf(out_path: Path, project_dict: dict, include_sketch
     include_interaction = project_dict.get("report_interaction_diagrams", config.get("interaction_diagrams", True))
     styles = report_type_styles()
     project_name = str(project_dict.get("name") or report_tr("Projekt"))
-    author = str(project_dict.get("author") or "")
-    reference = str(project_dict.get("reference") or "")
-    revision = str(project_dict.get("revision") or "")
-    client = str(project_dict.get("client") or "")
+    authors = project_authors(project_dict)
     notes = str(project_dict.get("report_notes") or "")
+    blocks = [block for block in (project_dict.get("report_blocks") or []) if isinstance(block, str) and block.strip()]
     tasks = [task for task in project_dict.get("tasks", []) if task.get("include_in_report", True)]
     definitions = all_tasks()
     has_chapters = any(task.get("report_level", "detailed" if detailed else "standard") != "summary"
@@ -146,12 +144,9 @@ def _build_project_report_pdf(out_path: Path, project_dict: dict, include_sketch
         flow.extend(title)
     flow.append(Spacer(1, 17 if has_chapters else 10))
     date = _display_date(project_dict.get("modified_at"))
-    metadata = [
-        (label, value) for label, value in (
-            ("Oznaka projekta", reference), ("Revizija", revision), ("Naročnik", client), ("Pripravil", author),
-            ("Datum podatkov", date),
-        ) if value or label in {"Oznaka projekta", "Revizija"}
-    ]
+    author_label = "Avtor" if len(authors) == 1 else "Avtorji"
+    metadata = [(author_label if i == 0 else "", name) for i, name in enumerate(authors)]
+    metadata.append(("Datum podatkov", date))
     info_rows = [
         [para(report_tr(label), styles["cell"]), para(value or "–", styles["body"])]
         for label, value in metadata
@@ -159,11 +154,10 @@ def _build_project_report_pdf(out_path: Path, project_dict: dict, include_sketch
     info = Table(info_rows, colWidths=[111, REPORT_WIDTH - 111], hAlign="LEFT")
     info.setStyle(TableStyle([*table_rules(header=False), ("LINEABOVE", (0, 0), (-1, 0), 0.55, ACCENT)]))
     flow.append(info)
-    if notes:
-        flow.extend([
-            Spacer(1, 9), para(report_tr("Opombe"), styles["heading"]),
-            Paragraph("<br/>".join(escape(line) for line in notes.splitlines()), styles["body"]),
-        ])
+    if notes or blocks:
+        flow.extend([Spacer(1, 9), para(report_tr("Opombe"), styles["heading"])])
+        for paragraph in filter(None, [notes, *blocks]):
+            flow.extend([Paragraph("<br/>".join(escape(line) for line in paragraph.splitlines()), styles["body"]), Spacer(1, 3)])
     if has_chapters:
         flow.extend([PageBreak(), ChapterBookmark("kazalo", report_tr("Kazalo vsebine")),
                      para(report_tr("Kazalo vsebine"), styles["chapter"])])
@@ -242,12 +236,11 @@ def _build_project_report_pdf(out_path: Path, project_dict: dict, include_sketch
     with TemporaryDirectory(prefix=".betoncheck-pdf-", dir=out_path.parent) as temp_dir:
         draft = Path(temp_dir) / out_path.name
         document = CalculationDocument(
-            str(draft), pagesize=A4, title=f"BetonCheck - {project_name}", author=author,
+            str(draft), pagesize=A4, title=f"BetonCheck - {project_name}", author=", ".join(authors),
             leftMargin=PAGE_SIDE_MARGIN, rightMargin=PAGE_SIDE_MARGIN,
             topMargin=PAGE_TOP_MARGIN, bottomMargin=PAGE_BOTTOM_MARGIN,
         )
-        document.project_reference = "  ·  ".join(filter(None, (reference or project_name,
-                                                                  f"{report_tr('Revizija')} {revision}" if revision else "", date)))
+        document.project_reference = "  ·  ".join(filter(None, (project_name, date)))
         if has_chapters:
             document.multiBuild(flow, onFirstPage=_page_chrome, onLaterPages=_page_chrome)
         else:

@@ -1,15 +1,3 @@
-# Future license server (FastAPI) – scaffold
+# Example version-policy endpoint
 
-This folder is **not used** in the free phase build.
-
-When you're ready to monetize, implement:
-- /api/version-check
-- /api/license/activate
-- /api/license/validate
-- /api/modules-config
-
-Dev run:
-```bash
-pip install -r requirements.txt
-uvicorn app:app --reload --port 8000
-```
+This example serves only `/api/version-check`. The signing service and administrator API live in the private BetonCheckAdmin repository. See [License system](../LICENSE_SYSTEM.md) for deployment and protocol details.

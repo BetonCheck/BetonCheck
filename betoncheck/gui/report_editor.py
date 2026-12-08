@@ -3,21 +3,24 @@
 from copy import deepcopy
 import logging
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QBuffer, QIODevice, QObject, QPointF, QRunnable, QSignalBlocker, QThreadPool, Qt, QTimer, Signal, Slot
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSpinBox,
+    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
+    QLabel, QLineEdit, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
     QSplitter, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 from shiboken6 import isValid
 
 from betoncheck.gui.ui_language import localize, localize_item
 from betoncheck.gui.commands import menu_command
+from betoncheck.gui.form_layout import configure_form
 from betoncheck.gui.table_layout import WrappedTreeLabels
-from betoncheck.gui.window_layout import AdaptiveRow
+from betoncheck.gui.window_layout import AdaptiveRow, size_dialog
 from betoncheck.core.calculation import current_status
 from betoncheck.localization import LANGUAGES, language_code, tr
 from betoncheck.reporting.pdf_report import build_project_report_pdf
@@ -224,6 +227,10 @@ class ReportEditor(QWidget):
         self.sketches.toggled.connect(lambda checked: self.store_setting("sketches", checked))
         self.interaction_diagrams.toggled.connect(lambda checked: self.store_setting("interaction_diagrams", checked))
         self.chapter_level.currentIndexChanged.connect(self.store_chapter_level)
+        self.report_details = localize(QPushButton(), "Logotip in opombe …")
+        self.report_details.setObjectName("secondaryButton")
+        self.report_details.clicked.connect(self.edit_report_details)
+        right_layout.addWidget(self.report_details, alignment=Qt.AlignLeft)
         self.status = QLabel()
         self.status.setTextFormat(Qt.PlainText)
         self.status.setWordWrap(True)
@@ -478,6 +485,61 @@ class ReportEditor(QWidget):
     def apply_configuration(self):
         self.changed.emit()
         self.schedule_preview()
+
+    def edit_report_details(self):
+        dialog = QDialog(self)
+        localize(dialog, "Logotip in opombe", "setWindowTitle")
+        size_dialog(dialog, 540, 380)
+        layout = QVBoxLayout(dialog)
+        form = QFormLayout()
+        configure_form(form)
+        logo_row = QWidget()
+        row = QHBoxLayout(logo_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        logo = QLineEdit(self.project.company_logo_path)
+        localize(logo, "Logotip podjetja", "setAccessibleName")
+        row.addWidget(logo, 1)
+        browse = localize(QPushButton(), "Izberi …")
+        row.addWidget(browse)
+
+        def choose_logo():
+            path = self.project_directory() / logo.text().strip()
+            start = path.parent if logo.text().strip() else path
+            picked, _ = QFileDialog.getOpenFileName(
+                dialog, tr("Izberi logotip podjetja"), str(start),
+                tr("Slike (*.png *.jpg *.jpeg *.bmp *.svg *.webp);;Vse datoteke (*.*)"),
+            )
+            if picked:
+                logo.setText(picked)
+
+        browse.clicked.connect(choose_logo)
+        form.addRow(tr("Logotip podjetja"), logo_row)
+        notes = QPlainTextEdit(self.project.report_notes)
+        localize(notes, "Opombe v PDF-ju", "setAccessibleName")
+        form.addRow(tr("Opombe v PDF-ju"), notes)
+        existing_text = [block for block in self.project.report_blocks if isinstance(block, str)]
+        additional = QPlainTextEdit("\n\n".join(existing_text))
+        localize(additional, "Dodatni odstavki", "setAccessibleName")
+        localize(additional, "Odstavke ločite s prazno vrstico.", "setPlaceholderText")
+        form.addRow(tr("Dodatni odstavki"), additional)
+        layout.addLayout(form)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        localize(buttons.button(QDialogButtonBox.Ok), "Uporabi")
+        localize(buttons.button(QDialogButtonBox.Cancel), "Prekliči")
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() == QDialog.Accepted:
+            metadata = logo.text().strip(), notes.toPlainText().strip()
+            blocks = self.project.report_blocks
+            entered = additional.toPlainText().strip()
+            if entered != "\n\n".join(existing_text).strip():
+                blocks = [block for block in blocks if not isinstance(block, str)]
+                blocks.extend(block for block in re.split(r"\n\s*\n", entered) if block)
+            if metadata != (self.project.company_logo_path, self.project.report_notes) or blocks != self.project.report_blocks:
+                self.project.company_logo_path, self.project.report_notes = metadata
+                self.project.report_blocks = blocks
+                self.apply_configuration()
 
     def schedule_preview(self):
         self._preview_revision += 1

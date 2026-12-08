@@ -9,7 +9,7 @@ from PySide6.QtPdf import QPdfDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu
 
-from betoncheck.core.models import Element, Project, TaskInstance, load_project_snapshot, save_project
+from betoncheck.core.models import Element, Project, TaskInstance, load_project_snapshot, project_path, save_project
 from betoncheck.gui.main_window import MainWindow
 from betoncheck.gui.results_overview import ResultsOverview
 from betoncheck.localization import set_ui_language, tr
@@ -58,8 +58,8 @@ class DesktopCommandTests(TestCase):
         self.assertEqual(load_project_snapshot(self.first.project_dir)[0].report_notes, "Spremenjeno")
         self.assertEqual(load_project_snapshot(self.second.project_dir)[0].report_notes, "")
         self.assertIs(self.window._current_workspace(), self.second)
-        actions[tr("Kopiraj celotno pot projekta")].trigger()
-        self.assertEqual(QApplication.clipboard().text(), str(self.first.project_dir / "project.json"))
+        actions[tr("Kopiraj celotno pot projektne datoteke")].trigger()
+        self.assertEqual(QApplication.clipboard().text(), str(project_path(self.first.project_dir)))
         with patch.object(self.window, "_confirm_close", return_value=False) as confirm:
             actions[tr("Zapri")].trigger()
             confirm.assert_called_once_with(self.first)
@@ -145,7 +145,7 @@ class DesktopCommandTests(TestCase):
 
     def test_drop_of_saved_document_activates_existing_project(self):
         mime = QMimeData()
-        mime.setUrls([QUrl.fromLocalFile(str(self.first.project_dir / "project.json")),
+        mime.setUrls([QUrl.fromLocalFile(str(project_path(self.first.project_dir))),
                       QUrl.fromLocalFile(str(self.first.project_dir))])
         event = QDropEvent(QPointF(15, 140), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier)
         self.window.dropEvent(event)

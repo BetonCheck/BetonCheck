@@ -1,2 +1,4 @@
 __pycache__/
 *.py[cod]
+betoncheck/licensing/deployment.json
+betoncheck/licensing/loopback-test-ca.pem

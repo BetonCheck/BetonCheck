@@ -141,11 +141,15 @@ def standalone_fraction(formula: str) -> tuple[str, str, str] | None:
 
 
 def measurement_markup(text: str) -> str:
+    def printed_units(value):
+        markup = escape(value.replace(" ", "\u00a0"))
+        return re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]", lambda match: f"<super>{'⁰¹²³⁴⁵⁶⁷⁸⁹'.index(match[0])}</super>", markup)
+
     value = re.fullmatch(r"([-−+]?\d+(?:[.,]\d+)?)[eE]([+-]?\d+)(.*)", text)
     if value:
         magnitude, exponent, unit = value.groups()
-        return f"{escape(magnitude)} × 10<super>{int(exponent)}</super>{escape(unit.replace(' ', chr(160)))}"
-    return escape(text.replace(" ", "\u00a0"))
+        return f"{escape(magnitude)} × 10<super>{int(exponent)}</super>{printed_units(unit)}"
+    return printed_units(text)
 
 
 def fraction_equation(left: str, numerator: str, denominator: str, right: str, width: float, *, formatted=True,

@@ -170,8 +170,8 @@ class ElementDiagram:
         self.bar_zones.clear()
         self.inspection_zones.clear()
         drawing = Drawing(WIDTH, HEIGHT)
-        drawing.add(Rect(0, 0, WIDTH, HEIGHT, fillColor=self.background,
-                         strokeColor=None if preview or self.print_style else self.grid))
+        if preview or not self.print_style:
+            drawing.add(Rect(0, 0, WIDTH, HEIGHT, fillColor=self.background, strokeColor=None if preview else self.grid))
         if preview:
             for x in range(34, 600, 24):
                 self.line(drawing, x, 20, x, 335, self.grid, 0.6)
@@ -459,7 +459,8 @@ class ElementDiagram:
                 self.inspection_zones[label] = outline
                 self.text(p, outline.right() + 9, outline.center().y() - (8 if label == "u1" else -17), label, color=color)
         self.outline(p, rect)
-        self.text(p, 258, 311, f"Steber {display_value(b, 'mm')} × {display_value(h, 'mm')}  ·  d = {display_value(d, 'mm')}", centered=True)
+        self.text(p, 258, 311, self.translate("Steber {b} × {h}  ·  d = {d}").format(
+            b=display_value(b, "mm"), h=display_value(h, "mm"), d=display_value(d, "mm")), centered=True)
         edge, opening = v.get("edge_gap"), v.get("opening_gap")
         if (edge is not None and edge <= 2 * d) or (opening is not None and opening <= 6 * d):
             self.text(p, 310, 337, "Vhodne razdalje ne dopuščajo prikazanega polnega obsega.", centered=True, color=self.steel)

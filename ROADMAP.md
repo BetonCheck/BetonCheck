@@ -16,11 +16,18 @@ Zaključeno v ciklu 15 · projektni in lokalni kontekstni ukazi, kopiranje kontr
 
 Zaključeno v ciklu 16 · prilagodljiva širina skice in rezultatov, celoširinski prikaz, prelamljanje nazivov in ohranjanje ročnih širin panelov ter stolpcev.
 
+Zaključeno v ciklu 17 · skupni tipografski slog PDF, zanesljivo vstavljanje numeričnih vrednosti pri izbranih formulah, tabele in oštevilčene vektorske slike. Nespremenjene ostajajo ravni, vrstni red in izbor vsebine v urejevalniku.
+
+Zaključeno v ciklih 18–19 · več avtorjev, datoteka `.bck`, samodejno shranjevanje, obnova varnostnih kopij, neodvisna kopija projekta, prenos projektne mape ter odpiranje prek Windows v obstoječi instanci.
+
+Zaključeno v testnem okolju v ciklu 20 · enotna licenca, zagonsko in aktivacijsko okno, licenčni API, upravljanje naprav v BetonCheckAdmin in priprava migracije. Pred distribucijo sta potrebni produkcijska postavitev in preveritev pakirane izdaje.
+
 | Prioriteta | Naslednja naloga | Merilo zaključka |
 |---|---|---|
 | 1 | Preveriti delovno okolje na fizičnih monitorjih z različnim DPI | Odpiranje, odklop zaslona in prenos glavnega ter ločenega okna med monitorjema. Dialogi ostanejo dosegljivi, položaj pa se po ponovnem zagonu obnovi. |
 | 2 | Izboljšati urejanje skice in rezultatov | V kompaktnem načinu ostanejo dostopni kota, armatura, izračun in grafi. Ohranijo se povezave opozoril z vnosom, formulo in območjem skice. |
 | 3 | Razširiti grafično urejanje vzdolžne in prečne armature | Razporeditev je sledljiva v vnosih, skici in poročilu. Dodatne računske metode imajo ločene referenčne primere in preskuse. |
-| 4 | Uvesti obnovo neshranjenih sprememb in paketno urejanje variant | Ločene obnovitvene kopije ne prepisujejo projektnih datotek. Paketni vnos ima predogled, enote, validacijo in eno razveljavitev. |
+| 4 | Uvesti paketno urejanje variant | Paketni vnos ima predogled, enote, validacijo in eno razveljavitev. |
+| 5 | Preveriti namestitev in prenos projekta na dveh nosilcih | Pakirani EXE prevzame končnico v ločenem Windows profilu. Uporabniški prenos na drug nosilec ohrani priloge, poročila in varnostne kopije. |
 
 Pri izboljšavah vmesnika uporabi obstoječe računske rezultate kot regresijsko osnovo. Za nove metode najprej določi področje veljavnosti in preveri ustrezne standarde.

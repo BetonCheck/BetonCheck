@@ -109,3 +109,34 @@ Računske enačbe in merila kontrol so enaki kot pred temi cikli.
 - Namizna matrika je vključevala 22 modulov, tri velikosti okna od 1280 × 800 do 1920 × 1080 ter oba jezika pri merilih 100, 125, 150 in 200 %. Preverila je širine besedila, stolpcev in višine vrstic, poleg tega še projektne podatke, pregled kontrol, poročilo in dva projektna dialoga. Merila DPI so bila nastavljena prek Qt na istem zaslonu.
 - Ločena zagona sta potrdila obnovo povlečenega ločilnika in stolpcev pri slovenščini na 150 % in angleščini na 125 %. Preverjeni so bili tudi samodejna prilagoditev z dvoklikom, razširitev rezultatov in vrnitev v razdeljeni pogled. Prehod fizičnega okna med dvema monitorjema z različnim DPI ostaja odprt.
 - Uspešnih je 82 regresijskih testov. Po popravku oddaje signala pri zapiranju med predogledom so znova uspešni namenski preizkusi predogleda in ločena namizna zagona. Program je zagnan v običajnem načinu.
+
+### Cikel 17 · Tipografija in tehnični izris PDF
+
+- Priloženi PZI-vzorec je služil kot vizualna referenca. Na pregledanih straneh je bilo osnovno besedilo Calibri 10 pt, v besedilu so bile enačbe Cambria Math, opisi slik pa ležeči in manjši. Skupni modul `report_theme.py` določa pisave BetonChecka, velikosti, vodila, robove in tanko črtovje. Obstoječa modularna zgradba in nastavitve poročila so ohranjene.
+- Računski izpis loči opis koraka, enačbo in poravnan rezultat. Merodajna kontrola prikaže simbolni in numerični ulomek. Dodatno numerično vstavljanje je omejeno na enačbe z izrecno preslikavo v normalizirane vhode. Izračunane vrednosti se berejo iz objavljenega rezultata. Potence v znanstvenem zapisu in enotah so tipografsko ločene.
+- Črte so tanjše, številke poravnane desno, barvna polja zmanjšana. Vektorske risbe in diagrami imajo sredinsko poravnavo, zaporedne številke in opise pod grafiko. Dve manjši zaporedni skici se lahko prikažeta v isti vrstici. Prvi izris je razkril preozek stolpec za enoto mm²/m, neporavnane skice in manjkajoč znak v cm⁴. Popravki so bili pregledani v ponovnem izrisu.
+- V končnem pregledu so bile rasterizirane in vizualno pregledane vse 23 strani štirih vzorcev, vključno s slovenskim standardnim izpisom in povzetkom ter angleškim podrobnim in mešanim izpisom. V sivinah so bili preverjeni enačbe, diagram N–M in napisi. Pregledi vključujejo neodvisno izbiro skic in diagrama N–M.
+- Uspešnih je 83 regresijskih testov. Numerično vstavljanje je pokrito s primerom statične višine, vnesene v centimetrih, in delnih faktorjev materiala. Preverjeni so bili tudi cilji zaznamkov kazala in povezave do poglavij.
+
+### Cikel 18 · Naziv projekta in več avtorjev
+
+- Projektni obrazec vsebuje naziv in urejen seznam avtorjev. Vrstice imajo vnos polnega imena, križec in ročico za vlečenje. Z ročico v fokusu je na voljo tudi `Alt+↑` oziroma `Alt+↓`.
+- `project.json` zapisuje urejen seznam `authors` ter združljiv povzetek `author`. Stari zapis `author` se prikaže kot en vnos. Obstoječe oznake, revizije, naročniki, logotipi in opombe ostanejo v datoteki pri ponovnem shranjevanju. Obstoječa pravila predlaganih imen PDF se ohranijo.
+- PDF in predogled uporabljata naziv in vse avtorje po vrstnem redu. Stara oznaka, revizija in naročnik se v novo poročilo ne vključujejo. Urejanje logotipa in opomb je v urejevalniku poročila, premik mape je v meniju projektnega zavihka.
+- Namenski preizkusi pokrivajo dodajanje, urejanje, vlečenje, odstranjevanje, odpiranje starejšega zapisa, premik projekta, predogled in izvoz v obeh jezikih. Namizni prikaz in oba izvožena vzorca sta bila tudi vizualno pregledana.
+- Uspešnih je 87 regresijskih testov. Po končni prilagoditvi položaja gumba za shranjevanje so bili ponovljeni štirje namenski preizkusi in namizni izvoz v obeh jezikih.
+- Po uporabniški dopolnitvi sta v projektni obrazec vrnjena prikaz poti do mape in izbor nove lokacije. Klik **Uporabi** potrdi spremembo, izbor lokacije sam pa mape še ne premakne. Premik iz menija zavihka osveži tudi prikaz poti na obrazcu.
+
+### Cikel 19 · Projektni dokument, samodejno shranjevanje in prenos
+
+- Projektna datoteka `.bck` uporablja verzioniran JSON. Ob naslednjem shranjevanju se starejši `project.json` varno pretvori. Urejanje naziva preimenuje datoteko po koncu vnosa, skupaj z nazivom zavihka in nedavnega projekta. Usklajeno preimenovanje samodejno poimenovane mape je ločen ukaz.
+- Celoten projekt se samodejno shrani po kratkem zamiku. Obrazec vedno prikazuje dejansko mapo z ukazi za odpiranje, kopiranje poti in premik. `Ctrl+S` shrani takoj, `Ctrl+Shift+S` izdela neodvisno kopijo s prilogami, poročili in varnostnimi kopijami. Prenos čez nosilca preveri vsebino pred odstranitvijo izvora.
+- Atomski zapis in omejeno število varnostnih kopij omogočata obnovo prejšnje veljavne revizije. Konflikt ali neuspešno shranjevanje ohrani urejanje v pomnilniku in poskusi zapisati ločeno obnovitveno kopijo. Spremembe tik pred prisilno prekinitvijo lahko še čakajo na prvi samodejni zapis.
+- Windows je prek registrirane končnice odprl dve testni projektni datoteki v istem oknu in ponovno zagnal program iz datoteke. Registracija je vključena v namestitveni skript. Namestitev pakiranega EXE in fizični prenos med dvema nosilcema še nista preizkušena. Pot kopiranja med nosilcema je bila preverjena s simulirano napako `EXDEV`, premik mape na istem nosilcu pa z dejanskim datotečnim sistemom.
+- Uspešnih je bilo 95 regresijskih testov. Po dodatnem preizkusu ustvarjanja in neodvisne kopije so bili znova uspešni vsi namenski preizkusi shranjevanja, projektnih ukazov in poročil z več avtorji v obeh jezikih.
+
+### Cikel 20 · Enotna licenca in BetonCheckAdmin
+
+- Odjemalec preveri podpisano potrdilo Ed25519 pred odpiranjem delovnega okna. Zagonski koraki, aktivacija in pregled licence so lokalizirani. Lokalno potrdilo omogoča največ 24 ur od zadnje spletne kontrole, če je strežnik nedosegljiv in licenca še velja.
+- Zasebni BetonCheckAdmin vsebuje licenčni API, transakcijsko evidenco SQLite, namizno upravljanje naprav in licenc ter uvoz iz starega formata. Produkcijska postavitev in zamenjava zgodovinskih ključev ostajata skrbniška koraka. Testi niso spremenili uporabniških licenc.
+- Uspešna sta bila nabora 102 odjemalskih in petih skrbniških preizkusov. Na Windows je administratorska aplikacija izdala testno licenco, odjemalec jo je aktiviral, sprejel dva projekta v isti instanci in se brez testnega API-ja ponovno odprl prek datoteke `.bck`.
