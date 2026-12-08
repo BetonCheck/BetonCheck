@@ -20,6 +20,8 @@ from betoncheck.licensing.lease_storage import LeaseStorage
 
 DENIALS = {"expired", "revoked", "other_device", "invalid_key", "inactive", "not_started", "device_reset"}
 INVALID = (KeyError, TypeError, ValueError, InvalidSignature, OSError)
+MAX_OFFLINE = timedelta(days=7)
+SERVER_CLOCK_TOLERANCE = timedelta(minutes=5)
 
 
 class DeviceMismatch(ValueError):
@@ -69,13 +71,17 @@ class LicenseResult:
 
 
 class LicenseManager:
-    def __init__(self, directory, origin, public_key, *, device=None, clock=now_utc, session=None):
+    def __init__(self, directory, origin, public_key, *, api_prefix="/api/v1/license", device=None, clock=now_utc,
+                 session=None):
         self.storage = LeaseStorage(directory)
         self.clock = clock
         self.device = device or device_fingerprint()
         self.session = session or requests.Session()
         self.session.trust_env = False
         self.origin = licensing_origin(origin)
+        if not isinstance(api_prefix, str) or not re.fullmatch(r"(?:/[a-zA-Z0-9_-]+)+", api_prefix):
+            raise ValueError("Invalid license API path")
+        self.api_prefix = api_prefix
         self.public_key = Ed25519PublicKey.from_public_bytes(base64.b64decode(public_key, validate=True))
 
     def _claims(self, lease):
@@ -98,18 +104,21 @@ class LicenseManager:
         offline = instant(claims["offline_until"])
         starts = instant(claims["starts_at"])
         expires = instant(claims["expires_at"]) if claims["expires_at"] else None
-        if (not starts <= checked < offline <= checked + timedelta(hours=24) or
-                (expires is not None and offline > expires) or self.clock() < checked - timedelta(minutes=5)):
+        if (not starts <= checked <= offline <= checked + MAX_OFFLINE or
+                (expires is not None and (checked >= expires or offline > expires)) or
+                self.clock() < checked - SERVER_CLOCK_TOLERANCE):
             raise ValueError("Invalid validity window or clock")
         return claims
 
     def _call(self, action, body):
         deadline = monotonic() + 10
         try:
-            with self.session.post(f"{self.origin}/api/v1/license/{action}", json=body, timeout=(3, 5),
+            with self.session.post(f"{self.origin}{self.api_prefix}/{action}", json=body, timeout=(3, 5),
                                    allow_redirects=False, stream=True) as response:
                 if response.status_code in {502, 503, 504}:
                     return "unavailable", None
+                if response.status_code == 429:
+                    return "rate_limited", None
                 buffer = bytearray()
                 for chunk in response.iter_content(chunk_size=1024):
                     if monotonic() > deadline:
@@ -138,7 +147,9 @@ class LicenseManager:
         try:
             lease = response["lease"]
             claims = self._claims(lease)
-            if self.clock() >= instant(claims["offline_until"]):
+            checked = instant(claims["checked_at"])
+            expiry = instant(claims["expires_at"]) if claims["expires_at"] else None
+            if self.clock() - checked > SERVER_CLOCK_TOLERANCE or (expiry and self.clock() >= expiry):
                 return LicenseResult("error")
             self.storage.write(lease)
         except INVALID:

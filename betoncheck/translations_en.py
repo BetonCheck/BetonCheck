@@ -10,6 +10,7 @@ ENGLISH = {
     "Doseženo je dovoljeno število naprav ali je licenca vezana na staro napravo.": "The device limit was reached or the license is still bound to a previous device.",
     "Licenčni ključ ni veljaven.": "The license key is invalid.",
     "Licenčni strežnik ni dosegljiv. Poskusite znova, ko bo povezava na voljo.": "The license server is unreachable. Try again when you are connected.",
+    "Preveč zahtev za aktivacijo. Poskusite znova čez minuto.": "Too many activation requests. Try again in a minute.",
     "Licence ni bilo mogoče preveriti. Preverite uro računalnika ali se obrnite na podporo.": "The license could not be verified. Check your system clock or contact support.",
     "Licenca je deaktivirana.": "The license is inactive.",
     "Veljavnost licence se še ni začela.": "The license is not yet valid.",

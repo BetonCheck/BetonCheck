@@ -21,6 +21,7 @@ STATUS = {
     "other_device": "Doseženo je dovoljeno število naprav ali je licenca vezana na staro napravo.",
     "invalid_key": "Licenčni ključ ni veljaven.",
     "unavailable": "Licenčni strežnik ni dosegljiv. Poskusite znova, ko bo povezava na voljo.",
+    "rate_limited": "Preveč zahtev za aktivacijo. Poskusite znova čez minuto.",
     "error": "Licence ni bilo mogoče preveriti. Preverite uro računalnika ali se obrnite na podporo.",
     "inactive": "Licenca je deaktivirana.",
     "not_started": "Veljavnost licence se še ni začela.",

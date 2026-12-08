@@ -214,8 +214,14 @@ class Startup(QObject):
         dialog.deleteLater()
 
     def schedule_recheck(self):
-        horizon = instant(self.result.claims["offline_until"])
-        seconds = min(900, (horizon - now_utc()).total_seconds())
+        claims = self.result.claims
+        now = now_utc()
+        horizons = [now + timedelta(minutes=15)]
+        if claims["expires_at"]:
+            horizons.append(instant(claims["expires_at"]))
+        if claims["offline_until"] != claims["checked_at"]:
+            horizons.append(instant(claims["offline_until"]))
+        seconds = (min(horizons) - now).total_seconds()
         self.recheck.start(max(1000, int(seconds * 1000)))
 
     def check_in_background(self):

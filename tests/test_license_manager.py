@@ -2,6 +2,7 @@ import base64
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import QApplication
 from betoncheck.gui.license_ui import LicenseDialog, LicenseWorker, StartupSplash
 from betoncheck.gui.startup import Startup
 from betoncheck.licensing.manager import LicenseManager, LicenseResult, licensing_origin
+from betoncheck.licensing.lease_storage import DPAPI_HEADER
 from betoncheck.localization import set_ui_language
 
 
@@ -42,7 +44,11 @@ class LicenseManagerTests(unittest.TestCase):
         with patch.object(self.manager, "_call", return_value=("valid", {"lease": self.signed()})):
             self.assertTrue(self.manager.activate("DEMO-KEY").valid)
         restarted = self.client()
-        self.assertNotIn("DEMO-KEY", restarted.storage.path.read_text())
+        stored = restarted.storage.path.read_bytes()
+        self.assertNotIn(b"DEMO-KEY", stored)
+        if sys.platform == "win32":
+            self.assertTrue(stored.startswith(DPAPI_HEADER))
+            self.assertNotIn(b'"signature"', stored)
         with patch.object(restarted, "_call", return_value=("unavailable", None)):
             self.now += timedelta(hours=5)
             self.assertEqual(restarted.verify().status, "offline")
@@ -72,12 +78,26 @@ class LicenseManagerTests(unittest.TestCase):
                        "https://example.invalid?forward=1", "https://example.invalid/other"):
             with self.assertRaises(ValueError):
                 licensing_origin(unsafe)
+        for unsafe in ("//server", "/api/../key", "/api?user", "http://other"):
+            with self.assertRaises(ValueError):
+                LicenseManager(self.root, "https://example.invalid", self.pin, api_prefix=unsafe, device="a" * 64)
 
     def test_invalid_key_leaves_existing_lease_intact(self):
         self.manager.storage.write(self.signed())
         with patch.object(self.manager, "_call", return_value=("invalid_key", None)):
             self.assertEqual(self.manager.activate("BOGUS").status, "invalid_key")
         self.assertEqual(self.manager.storage.read(), self.signed())
+
+    def test_server_controls_policy_up_to_seven_days_and_can_require_online(self):
+        now = self.claims["checked_at"]
+        for days in (0, 7, 8):
+            lease = self.signed(offline_until=(self.now + timedelta(days=days)).isoformat() if days else now,
+                                expires_at=(self.now + timedelta(days=15)).isoformat())
+            with patch.object(self.manager, "_call", return_value=("valid", {"lease": lease})):
+                self.assertEqual(self.manager.activate("DEMO-KEY").valid, days <= 7)
+            if days <= 7:
+                with patch.object(self.manager, "_call", return_value=("unavailable", None)):
+                    self.assertEqual(self.manager.verify().status, "offline" if days else "unavailable")
 
 
 class LicenseUiTests(unittest.TestCase):
