@@ -9,6 +9,8 @@ Ena veljavna licenca odpre celoten BetonCheck. Vrsta licence določa evidenco in
 3. V **O programu → Licenca** so imetnik, vrsta, veljavnost, zadnje preverjanje, aktivacija in zakrit ključ. Tam so tudi ponovni pregled, menjava ključa in sprostitev naprave. Po uspešni sprostitvi se vrne aktivacijsko okno. Prost sedež je mogoče uporabiti na drugi napravi.
 4. V BetonCheckAdmin lahko podaljšate veljavnost, spremenite status, ponastavite posamezno napravo, pregledate zgodovino in izvozite filtrirano evidenco v CSV. Preklic je trajen. Pri licenci s pretečenim datumom posodobite konec veljavnosti. CSV ne vsebuje celotnih ključev.
 
+Če je med delom potrebna ponovna aktivacija, izberite **Shrani odprte projekte** v aktivacijskem oknu. BetonCheck zapiše neshranjene spremembe z obstoječo zaščito pred prepisom. Ob napaki prikaže projekt in sporočilo shranjevanja. Po uspešni aktivaciji obnovi tudi prej vidna ločena projektna okna.
+
 ## Zagon in uporaba brez povezave
 
 Zagonsko okno prikazuje dejanske korake. Spletna preverjanja tečejo zunaj grafične niti. Primarna instanca sprejme datoteke iz drugih zagonov tudi med aktivacijo. Ko je program že odprt, dodaten projekt uporabi obstoječo instanco.

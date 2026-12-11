@@ -108,6 +108,12 @@ class LicenseManager:
                 (expires is not None and (checked >= expires or offline > expires)) or
                 self.clock() < checked - SERVER_CLOCK_TOLERANCE):
             raise ValueError("Invalid validity window or clock")
+        if claims.get("activated_at") is not None:
+            try:
+                if instant(claims["activated_at"]) > checked:
+                    claims.pop("activated_at")
+            except (TypeError, ValueError):
+                claims.pop("activated_at")
         return claims
 
     def _call(self, action, body):

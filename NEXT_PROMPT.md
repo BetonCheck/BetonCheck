@@ -1,5 +1,7 @@
 # Naslednji razvojni cikel BetonChecka
 
+Dopolnitev 11. december 2026 · iz obstoječega Bolt projekta uporabi vejo `feature/paypal-guest-checkout`. Dokončaj izdajo testne licence s podpisanim potrdilom po potrjenem PayPal Sandbox zajemu in preveri namestitveno izdajo. Ohrani ločitev testnih in produkcijskih upravičenj, podatke kupca, stanje naročila in ponovljivo dostavo pošte. Pred migracijo obstoječe zbirke izdelaj svežo preverjeno kopijo in pridobi avtoriziran način ročne objave Bolt funkcije. Postopek preizkusa je v spletnih navodilih `docs/PAYPAL_SETUP.md`.
+
 Dopolnitev po ciklu 20 · pred produkcijsko objavo potrdi gostovanje in naslov HTTPS licenčnega API-ja, pripravi nove produkcijske ključe zunaj Git, preizkusi obnovitev zbirke in podpisano pakirano izdajo. Stare licence uvažaj samo po skrbniški potrditvi pravic in varni zamenjavi izpostavljenih ključev. Uporabi [LICENSE_SYSTEM.md](LICENSE_SYSTEM.md).
 
 Dopolnitev po ciklu 19 · ponovi preizkuse dokumentov `.bck`, samodejnega shranjevanja, selitve mape in obnove revizije. Preizkusi še pakirano izdajo prek namestitvenega skripta v ločenem uporabniškem profilu in fizični prenos med dvema nosilcema. Naslednja funkcionalna izboljšava je grafično urejanje armature, opisano spodaj.

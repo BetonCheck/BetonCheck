@@ -1,5 +1,7 @@
 # Načrt razvoja
 
+V izvedbi 11. decembra 2026 · namizna aktivacija povezuje spletni cenik in podporo ter omogoča varno shranjevanje odprtih projektov ob poteku. V Boltu je pripravljen zaščiten testni zajem PayPal. Do spletne prodaje ostajajo povezava naročila z licenco, transakcijska pošta, objava in preizkus nameščene izdaje.
+
 Zaključeno v ciklu 7 · odpravljeni R01–R03, obravnavan R04 in poenoteni zavihki. Preizkusi prenosa oken pri različnem fizičnem DPI ostajajo odprti.
 
 Zaključeno v ciklu 8 · opozorila vodijo do formul, vnosov in pripadajočih skic. V PDF-ju sta skica in diagram N–M neodvisna. Gumb **+** je usklajen z vrstico zavihkov.

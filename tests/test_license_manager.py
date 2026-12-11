@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton, QWidget
 
 from betoncheck.gui.license_ui import LicenseDialog, LicenseWorker, StartupSplash
 from betoncheck.gui.startup import Startup
@@ -99,6 +99,16 @@ class LicenseManagerTests(unittest.TestCase):
                 with patch.object(self.manager, "_call", return_value=("unavailable", None)):
                     self.assertEqual(self.manager.verify().status, "offline" if days else "unavailable")
 
+    def test_optional_activation_date_respects_the_verification_time(self):
+        activated = (self.now - timedelta(days=1)).isoformat()
+        for value in (activated, "invalid", (self.now + timedelta(days=1)).isoformat()):
+            with self.subTest(value=value), patch.object(
+                self.manager, "_call", return_value=("valid", {"lease": self.signed(activated_at=value)})
+            ):
+                result = self.manager.activate("DEMO-KEY")
+            self.assertTrue(result.valid)
+            self.assertEqual(result.claims.get("activated_at"), activated if value == activated else None)
+
 
 class LicenseUiTests(unittest.TestCase):
     @classmethod
@@ -140,3 +150,35 @@ class LicenseUiTests(unittest.TestCase):
         dialog.deleteLater()
         startup.splash.close()
         startup.deleteLater()
+
+    def test_expired_session_hides_detached_projects_and_offers_save(self):
+        self.addCleanup(set_ui_language, "sl")
+        self.addCleanup(self.app.setQuitOnLastWindowClosed, True)
+        set_ui_language("en")
+        startup = Startup(self.app, Path("."), None, [])
+        self.addCleanup(startup.deleteLater)
+        self.addCleanup(startup.splash.close)
+        self.addCleanup(startup.recheck.stop)
+        window, detached = QWidget(), QWidget()
+        self.addCleanup(window.close)
+        self.addCleanup(detached.close)
+        window.detached_workspace_tabs = {"project": detached}
+        window.save_open_projects = lambda: []
+        startup.window = window
+        window.show()
+        detached.show()
+
+        startup.require_activation(LicenseResult("expired"))
+        dialog = startup.dialog
+        self.assertFalse(window.isVisible())
+        self.assertFalse(detached.isVisible())
+        save = next(button for button in dialog.findChildren(QPushButton) if button.text() == "Save open projects")
+        with patch.object(window, "save_open_projects", return_value=[]) as save_projects, patch.object(QMessageBox, "exec"):
+            save.click()
+            save_projects.assert_called_once_with()
+        self.assertFalse(window.isVisible())
+
+        with patch.object(startup, "schedule_recheck"):
+            startup.dialog_result(dialog, "activate", LicenseResult("valid"))
+        self.assertTrue(window.isVisible())
+        self.assertTrue(detached.isVisible())

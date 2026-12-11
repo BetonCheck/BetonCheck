@@ -1992,6 +1992,14 @@ class MainWindow(QMainWindow):
     def save(self):
         self._save_workspace(self._current_workspace())
 
+    def save_open_projects(self) -> list[str]:
+        failures = []
+        for workspace in self.workspace_projects.values():
+            self._commit_project_form_name(workspace)
+            if workspace.dirty and not self._save_workspace(workspace, quiet=True):
+                failures.append(f"{workspace.project.name}\n{workspace.save_error}")
+        return failures
+
     def save_as(self):
         self._save_workspace_as(self._current_workspace())
 

@@ -1,5 +1,12 @@
 # Razvojni dnevnik
 
+## 11. december 2026 · Nakup licence brez uporabniškega računa
+
+- Aktivacija ponuja spletni povezavi za demo in nakup ter kontaktni naslov podpore. Pogled veljavne licence prikaže preostale dni in omogoča prehod na spletno podaljšanje.
+- Če licenca med delom zahteva ponovno aktivacijo, se skrijejo glavno in ločena projektna okna. Gumb **Shrani odprte projekte** shrani neshranjene spremembe prek obstoječega shranjevanja in prikaže morebitne napake. Po uspešni aktivaciji se vidna ločena okna obnovijo.
+- Ciljni preizkus licenc je uspešno izvedel osem testov. Preizkus vključuje potek licence, shranjevanje iz aktivacijskega okna in vrnitev ločenega projektnega okna.
+- Spletna veja vsebuje migracijo in zaščiten PayPal Sandbox tok za evidentiranje enkratnega testnega plačila. Lokalne regresije so preverile zavrnitev napačnega zneska in podpisa ter enkratni zapis zajema. Dejanski PayPal Sandbox, pošta in aktivacija iz nameščene izdaje še čakajo na objavo in povezavo podatkov.
+
 ## 7. december 2026
 
 ### Cikel 1 · Svetla vizualna identiteta

@@ -1,12 +1,12 @@
 """Startup progress and license dialogs shared by both interface languages."""
-from datetime import datetime
+from datetime import datetime, timezone
 import math
 from threading import Thread
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QProgressBar, QPushButton, QVBoxLayout, QWidget)
+                               QGridLayout, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from betoncheck.gui.workspace_icons import brand_icon
 from betoncheck.localization import tr
@@ -30,6 +30,8 @@ STATUS = {
     "configuration": "Licenčni strežnik ali javni ključ za preverjanje še ni nastavljen.",
 }
 KINDS = {"free": "Brezplačna", "trial": "Preizkusna", "commercial": "Komercialna", "permanent": "Trajna"}
+LICENSES_URL = "https://betoncheck.bolt.host/licence"
+SUPPORT_URL = "mailto:milan.hapok@gmail.com"
 
 
 class _Sketch(QWidget):
@@ -146,8 +148,9 @@ class LicenseWorker(QObject):
 
 class LicenseDialog(QDialog):
     requested = Signal(str, str)
+    save_requested = Signal()
 
-    def __init__(self, result, *, managing=False, parent=None):
+    def __init__(self, result, *, managing=False, can_save_projects=False, parent=None):
         super().__init__(parent)
         self.managing = managing
         self.setWindowIcon(brand_icon())
@@ -162,7 +165,8 @@ class LicenseDialog(QDialog):
         self.fields = QFormLayout()
         layout.addLayout(self.fields)
         self.values = {}
-        for label in ("Imetnik licence", "Vrsta licence", "Velja do", "Zadnje preverjanje", "Aktivacija naprave", "Licenčni ključ"):
+        for label in ("Imetnik licence", "Vrsta licence", "Datum aktivacije", "Velja do",
+                      "Preostali dnevi", "Zadnje preverjanje", "Aktivacija naprave", "Licenčni ključ"):
             value = QLabel()
             value.setTextFormat(Qt.PlainText)
             value.setWordWrap(True)
@@ -198,18 +202,33 @@ class LicenseDialog(QDialog):
         self.progress.setRange(0, 0)
         self.progress.hide()
         layout.addWidget(self.progress)
+        links = QGridLayout()
+        if managing:
+            links.addWidget(self._link_button("Podaljšaj licenco", LICENSES_URL), 0, 0)
+        else:
+            links.addWidget(self._link_button("Pridobi demo licenco", f"{LICENSES_URL}#demo"), 0, 0)
+            links.addWidget(self._link_button("Kupi licenco", LICENSES_URL), 0, 1)
+        layout.addLayout(links)
         footer = QHBoxLayout()
-        support = QPushButton(tr("Podpora"))
-        support.setAutoDefault(False)
-        support.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://github.com/BetonCheck/BetonCheck/issues")))
         close = QPushButton(tr("Zapri" if managing else "Zapri program"))
         close.setAutoDefault(False)
         close.clicked.connect(self.reject)
-        footer.addWidget(support)
+        footer.addWidget(self._link_button("Kontaktiraj podporo", SUPPORT_URL))
+        if can_save_projects:
+            save = QPushButton(tr("Shrani odprte projekte"))
+            save.setAutoDefault(False)
+            save.clicked.connect(self.save_requested.emit)
+            links.addWidget(save, links.rowCount(), 0, 1, 2)
         footer.addStretch()
         footer.addWidget(close)
         layout.addLayout(footer)
         self.set_result(result)
+
+    def _link_button(self, label, address):
+        button = QPushButton(tr(label), self)
+        button.setAutoDefault(False)
+        button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(address)))
+        return button
 
     def _update_activate(self):
         if hasattr(self, "activate"):
@@ -231,13 +250,23 @@ class LicenseDialog(QDialog):
         claims = result.claims or retained_claims or {}
         self.has_activation = bool(claims)
         activation = ("Aktivirana na tej napravi" if result.valid else "Ni potrjena") if claims else ""
-        values = (claims.get("holder"), tr(KINDS[claims["kind"]]) if claims else "",
-                  self._date(claims["expires_at"]) if claims.get("expires_at") else tr("Brez poteka"),
-                  self._date(claims["checked_at"]) if claims else "", tr(activation), claims.get("masked_key"))
-        for label, value in zip(self.values, values):
-            widget = self.values[label]
-            self.fields.setRowVisible(widget, bool(claims))
-            widget.setText(value or "")
+        expiration = claims.get("expires_at")
+        activated = claims.get("activated_at")
+        checked = claims.get("checked_at")
+        values = {
+            "Imetnik licence": claims.get("holder"),
+            "Vrsta licence": tr(KINDS[claims["kind"]]) if claims else "",
+            "Datum aktivacije": self._date(activated) if activated else "",
+            "Velja do": self._date(expiration) if expiration else tr("Brez časovne omejitve"),
+            "Preostali dnevi": self._remaining_days(expiration) if expiration else "",
+            "Zadnje preverjanje": self._date(checked) if checked else "",
+            "Aktivacija naprave": tr(activation) if activation else "",
+            "Licenčni ključ": claims.get("masked_key"),
+        }
+        for label, widget in self.values.items():
+            value = values[label] or ""
+            self.fields.setRowVisible(widget, bool(claims and value))
+            widget.setText(value)
         if result.valid or result.status == "unactivated":
             self.key.clear()
         self.set_busy(False)
@@ -245,3 +274,8 @@ class LicenseDialog(QDialog):
     @staticmethod
     def _date(value):
         return datetime.fromisoformat(value).astimezone().strftime("%Y-%m-%d %H:%M")
+
+    @staticmethod
+    def _remaining_days(expiration):
+        remaining = datetime.fromisoformat(expiration) - datetime.now(timezone.utc)
+        return str(max(0, math.ceil(remaining.total_seconds() / 86400)))

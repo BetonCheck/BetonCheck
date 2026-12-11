@@ -2,7 +2,7 @@
 from datetime import timedelta
 from importlib import import_module
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtWidgets import QMessageBox
 
 from betoncheck.gui.license_ui import LicenseDialog, LicenseWorker, StartupSplash
@@ -23,6 +23,7 @@ class Startup(QObject):
         self.pending = list(documents)
         self.window = None
         self.dialog = None
+        self.suspended_windows = []
         self.manager = None
         self.result = LicenseResult("unactivated")
         self.splash = StartupSplash()
@@ -76,10 +77,15 @@ class Startup(QObject):
         self.result = result
         self.app.setQuitOnLastWindowClosed(False)
         if self.window is not None:
+            for detached in self.window.detached_workspace_tabs.values():
+                if detached.isVisible():
+                    self.suspended_windows.append(detached)
+                    detached.hide()
             self.window.hide()
         self.splash.hide()
-        dialog = self.dialog = LicenseDialog(result)
+        dialog = self.dialog = LicenseDialog(result, can_save_projects=self.window is not None)
         dialog.requested.connect(self.dialog_request)
+        dialog.save_requested.connect(self.save_open_projects)
         dialog.rejected.connect(self.close_activation)
         dialog.show()
 
@@ -90,6 +96,22 @@ class Startup(QObject):
             self.app.quit()
         else:
             self.require_activation(self.result)
+
+    def save_open_projects(self):
+        if self.window is None or self.dialog is None:
+            return
+        failures = self.window.save_open_projects()
+        message = QMessageBox(self.dialog)
+        message.setWindowTitle("BetonCheck")
+        message.setTextFormat(Qt.PlainText)
+        if failures:
+            message.setIcon(QMessageBox.Warning)
+            message.setText(tr("Nekaterih projektov ni bilo mogoče shraniti."))
+            message.setDetailedText("\n\n".join(failures))
+        else:
+            message.setIcon(QMessageBox.Information)
+            message.setText(tr("Vse spremembe shranjene"))
+        message.exec()
 
     def dialog_request(self, action, key):
         dialog = self.dialog
@@ -126,6 +148,9 @@ class Startup(QObject):
                     else:
                         self.app.setQuitOnLastWindowClosed(True)
                         self.window.show()
+                        for detached in self.suspended_windows:
+                            detached.show()
+                        self.suspended_windows.clear()
                         self.accept_documents(self.take_pending())
                         self.schedule_recheck()
                 return
