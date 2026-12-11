@@ -46,7 +46,7 @@ def report_type_styles() -> dict[str, ParagraphStyle]:
         "figure_caption": style("ReportFigureCaption", 8.4, 11, fontName=font + "Italic",
                                 alignment=TA_CENTER, textColor=MUTED),
         "cell": style("ReportCell", 8.9, 12),
-        "number": style("ReportNumber", 8.9, 12, alignment=TA_RIGHT),
+        "number": style("ReportNumber", 8.9, 12, alignment=TA_RIGHT, splitLongWords=False),
         "headcell": style("ReportHeaderCell", 8.6, 11.5, fontName=font + "Bold"),
         "headnumber": style("ReportHeaderNumber", 8.6, 11.5, fontName=font + "Bold", alignment=TA_RIGHT),
     }

@@ -1,8 +1,14 @@
 # Naslednji razvojni cikel BetonChecka
 
+Dopolnitev po ciklu 20 · pred produkcijsko objavo potrdi gostovanje in naslov HTTPS licenčnega API-ja, pripravi nove produkcijske ključe zunaj Git, preizkusi obnovitev zbirke in podpisano pakirano izdajo. Stare licence uvažaj samo po skrbniški potrditvi pravic in varni zamenjavi izpostavljenih ključev. Uporabi [LICENSE_SYSTEM.md](LICENSE_SYSTEM.md).
+
+Dopolnitev po ciklu 19 · ponovi preizkuse dokumentov `.bck`, samodejnega shranjevanja, selitve mape in obnove revizije. Preizkusi še pakirano izdajo prek namestitvenega skripta v ločenem uporabniškem profilu in fizični prenos med dvema nosilcema. Naslednja funkcionalna izboljšava je grafično urejanje armature, opisano spodaj.
+
+Dopolnitev po ciklu 17 · ohrani novo skupno predlogo in uporabniški izbor vsebine. Pri širjenju numeričnega vstavljanja podaj podatke o operandih neposredno iz posamezne dokumentirane metode, vključno z merskimi pretvorbami in izbrano računsko vejo. Ponovi primerjavo s potrjenim rezultatom ter preveri prelom celotnega sklopa za dolge enačbe in dolga poimenovanja elementov.
+
 Dopolnitev po ciklu 16 · ohrani regresije za vse velikosti oken, večvrstični prikaz tabel, dvojni klik in obnovo širin po ponovnem zagonu. Ko je na voljo fizični drugi monitor z drugačnim DPI, preizkusi prenos glavnega ter ločenega projektnega okna med zaslonoma z odprtimi rezultati in PDF-jem.
 
-Dopolnitev po ciklu 15 · kontekstni meniji, prenos kontrol in obnova shranjenih projektnih zavihkov so preizkušeni v obeh jezikih. Za naslednjo iteracijo pripravi preizkus prekinitve med urejanjem dveh projektov. Kot ločeno uporabniško datoteko dodaj časovno označen obnovitveni posnetek z osnovno revizijo projekta. Ob obnovi prikaži izbiro kopije, kadar se je diskovna revizija medtem spremenila. Preveri tudi normalno shranjevanje in namerno zapiranje brez shranjevanja ter ponovi preizkus z zaklenjeno mapo.
+Dopolnitev po ciklih 15 in 19 · kontekstni meniji, prenos kontrol, obnova projektnih zavihkov in obravnava konflikta diskovne revizije so pokriti s preizkusi. Pri naslednjem namiznem pregledu ponovi prisilno prekinitev med urejanjem dveh projektov in obnovo po sprostitvi zaklenjene mape.
 
 Dopolnitev po ciklu 14 · PDF uporablja projektno podmapo **Poročila**, zaščito pred prepisom in skupno predlogo. Širine računskih in projektnih vnosov so omejene, projektni obrazec pa prehaja med enim in dvema stolpcema. Spodnje scenarije ohrani kot regresijska merila. Pri naslednjem ciklu upoštevaj stanje v [ROADMAP.md](ROADMAP.md).
 

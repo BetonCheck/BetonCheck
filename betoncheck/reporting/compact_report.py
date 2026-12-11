@@ -269,7 +269,7 @@ def _result_table(checks, governing, styles):
             para(_ratio(row["ratio"]), styles["number"]), status_badge(status, styles["cell"]),
         ])
     highlight = next((index for index, row in enumerate(checks, 1) if row is governing), None)
-    return formatted_table(rows, [161, 75, 82, 83, 82], highlight=highlight)
+    return formatted_table(rows, [146, 88, 90, 80, 79], highlight=highlight)
 
 
 def select_key_steps(task_id: str, results: dict, governing=None) -> list[dict]:
@@ -317,6 +317,7 @@ def _method_steps(definition, element, steps, styles, *, detailed):
             lines = [[symbolic, result_cell]]
         line = Table(lines, colWidths=[equation_width, results_width], hAlign="LEFT",
                      style=plain_block(top=1, bottom=1))
+        line.setStyle(TableStyle([("VALIGN", (1, 0), (1, -1), "MIDDLE")]))
         block = Table([[[label, line]]], colWidths=[REPORT_WIDTH], hAlign="LEFT", style=plain_block(top=1, bottom=3))
         blocks.append(block)
     return blocks
@@ -325,13 +326,13 @@ def _method_steps(definition, element, steps, styles, *, detailed):
 def _figures(definition, element_data, include_sketches, include_interaction, styles, section, detailed=False):
     results = element_data.get("results") or {}
     interaction = results.get("interaction")
-    blocks = []
+    figures = []
     if include_interaction and interaction and interaction.get("curve"):
         drawing = interaction_drawing(interaction, compact=True, print_style=True)
         moment, normal = interaction["load"]
         caption = report_tr("Vnesena kombinacija · M = {moment} · N = {normal}",
                             moment=display_value(moment, "kNm"), normal=display_value(normal, "kN"))
-        blocks.append(_figure_block(drawing, "Interakcijski diagram N–M", caption, styles, f"{section}-1", wide=True))
+        figures.append((drawing, "Interakcijski diagram N–M", caption, True))
     if include_sketches and (modes := element_views(definition.meta.id)):
         element = Element(inputs=element_data.get("inputs") or {}, chosen_reinf=element_data.get("chosen_reinf") or {},
                           results=results)
@@ -341,23 +342,41 @@ def _figures(definition, element_data, include_sketches, include_interaction, st
             drawing = diagram.drawing(mode)
             if drawing is not None:
                 caption, _ = diagram.caption(mode)
-                blocks.append(_figure_block(drawing, VIEW_LABELS[mode], caption, styles, f"{section}-{len(blocks) + 1}",
-                                            wide=mode in {"moment", "deflections", "stress"}))
+                figures.append((drawing, VIEW_LABELS[mode], caption, mode in {"moment", "deflections", "stress"}))
                 if not detailed:
                     break
+    blocks = []
+    index = 0
+    while index < len(figures):
+        pair = index + 1 < len(figures) and not (figures[index][3] or figures[index + 1][3])
+        if pair:
+            width = (REPORT_WIDTH - 12) / 2
+            blocks.append(Table([[
+                _figure_block(*figures[index], styles, f"{section}-{index + 1}", width=width), "",
+                _figure_block(*figures[index + 1], styles, f"{section}-{index + 2}", width=width),
+            ]], colWidths=[width, 12, width], hAlign="CENTER", style=plain_block()))
+            index += 2
+        else:
+            blocks.append(_figure_block(*figures[index], styles, f"{section}-{index + 1}"))
+            index += 1
     return blocks
 
 
-def _figure_block(drawing, label, caption, styles, figure, *, wide=False):
-    max_width = 368 if wide else 306
-    scale = max_width / drawing.width
-    drawing.scale(scale, scale)
-    drawing.width *= scale
-    drawing.height *= scale
-    drawing.hAlign = "CENTER"
+def _figure_block(drawing, label, caption, wide, styles, figure, *, width=REPORT_WIDTH):
+    max_width = min(width, 368 if wide else 306)
+    min_x, min_y, max_x, max_y = drawing.getBounds()
+    padding = 8
+    natural_width = max_x - min_x + 2 * padding
+    natural_height = max_y - min_y + 2 * padding
+    scale = min(max_width / natural_width, (198 if wide else 154) / natural_height, 1 if wide else 0.72)
+    drawing.transform = (scale, 0, 0, scale, (padding - min_x) * scale, (padding - min_y) * scale)
+    drawing.width = natural_width * scale
+    drawing.height = natural_height * scale
+    gutter = (width - drawing.width) / 2
+    centered_image = Table([["", drawing, ""]], colWidths=[gutter, drawing.width, gutter], style=plain_block())
     description = f"{report_tr('Slika')} {figure} · {report_tr(label)} · {report_tr(caption)}"
-    return Table([[[drawing, Spacer(1, 2), para(description, styles["figure_caption"])]]],
-                 colWidths=[REPORT_WIDTH], hAlign="CENTER", style=plain_block(top=3, bottom=6))
+    return Table([[[centered_image, Spacer(1, 2), para(description, styles["figure_caption"])]]],
+                 colWidths=[width], hAlign="CENTER", style=plain_block(top=3, bottom=6))
 
 
 def _applicability_note(definition, element, results, checks):
