@@ -1,8 +1,9 @@
 """Startup progress and license dialogs shared by both interface languages."""
 from datetime import datetime
 import math
+from threading import Thread
 
-from PySide6.QtCore import QObject, QPointF, QRectF, QRunnable, Qt, QThreadPool, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QProgressBar, QPushButton, QVBoxLayout, QWidget)
@@ -109,44 +110,37 @@ class StartupSplash(QWidget):
         super().hideEvent(event)
 
 
-class _JobSignals(QObject):
-    done = Signal(object)
-
-
-class _Job(QRunnable):
-    def __init__(self, operation):
-        super().__init__()
-        self.operation = operation
-        self.signals = _JobSignals()
-
-    def run(self):
-        try:
-            result = self.operation()
-        except Exception as error:
-            result = error
-        self.signals.done.emit(result)
-
-
 class LicenseWorker(QObject):
     """Serialize network operations and deliver results on the Qt main thread."""
+
+    completed = Signal(object)
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.job = None
         self.callback = None
+        self.completed.connect(self._receive, Qt.QueuedConnection)
 
     def submit(self, operation, callback):
-        if self.job is not None:
+        if self.callback is not None:
             return False
         self.callback = callback
-        self.job = _Job(operation)
-        self.job.signals.done.connect(self._receive, Qt.QueuedConnection)
-        QThreadPool.globalInstance().start(self.job)
+        Thread(target=self._perform, args=(operation,), name="BetonCheck licensing", daemon=True).start()
         return True
+
+    def _perform(self, operation):
+        try:
+            result = operation()
+        except Exception as error:
+            result = error
+        try:
+            self.completed.emit(result)
+        except RuntimeError:
+            # The GUI can close while the network request is still in flight.
+            pass
 
     @Slot(object)
     def _receive(self, result):
-        callback = self.callback
-        self.job = self.callback = None
+        callback, self.callback = self.callback, None
         callback(result)
 
 
