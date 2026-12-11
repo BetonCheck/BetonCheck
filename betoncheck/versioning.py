@@ -1,12 +1,22 @@
 from __future__ import annotations
+import json
 import os
+from pathlib import Path
 import re
 
 APP_VERSION = "1.0.0"
 
-# A managed installation provides its own policy endpoint. A standard release
-# carries its own baseline and can open projects without a remote dependency.
-VERSION_CHECK_URL = os.environ.get("BETONCHECK_VERSION_URL", "").strip()
+def _version_policy_url() -> str:
+    deployment = Path(__file__).with_name("licensing") / "deployment.json"
+    if deployment.is_file():
+        public = json.loads(deployment.read_text(encoding="utf-8"))
+        if "version_policy_url" in public:
+            return (public["version_policy_url"] or "").strip()
+    return os.environ.get("BETONCHECK_VERSION_URL", "").strip()
+
+
+# Managed releases may bundle a policy endpoint. Standard releases keep a local baseline.
+VERSION_CHECK_URL = _version_policy_url()
 
 _semver_re = re.compile(r"^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?")
 

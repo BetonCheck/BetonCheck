@@ -1,0 +1,39 @@
+name: BetonCheck Windows release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version in betoncheck/versioning.py (for example 1.0.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    environment: windows-release
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      BCK_RELEASE_ORIGIN: ${{ vars.BCK_RELEASE_ORIGIN }}
+      BCK_RELEASE_PUBLIC_KEY: ${{ vars.BCK_RELEASE_PUBLIC_KEY }}
+      BCK_RELEASE_API_PREFIX: ${{ vars.BCK_RELEASE_API_PREFIX }}
+      BCK_RELEASE_VERSION_URL: ${{ vars.BCK_RELEASE_VERSION_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt 'pyinstaller>=6,<7'
+      - name: Validate release configuration and build Windows archive
+        shell: pwsh
+        run: ./build/release_windows.ps1 -Python (Get-Command python).Source -Version $env:RELEASE_VERSION -OutputDirectory "${{ runner.temp }}/betoncheck-release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BetonCheck-windows-x64
+          path: |
+            ${{ runner.temp }}/betoncheck-release/BetonCheck-*-windows-x64.zip
+            ${{ runner.temp }}/betoncheck-release/BetonCheck-*-windows-x64.zip.sha256
+          if-no-files-found: error
