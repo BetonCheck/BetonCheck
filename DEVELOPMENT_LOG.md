@@ -140,3 +140,10 @@ Računske enačbe in merila kontrol so enaki kot pred temi cikli.
 - Odjemalec preveri podpisano potrdilo Ed25519 pred odpiranjem delovnega okna. Zagonski koraki, aktivacija in pregled licence so lokalizirani. Lokalno potrdilo omogoča največ 24 ur od zadnje spletne kontrole, če je strežnik nedosegljiv in licenca še velja.
 - Zasebni BetonCheckAdmin vsebuje licenčni API, transakcijsko evidenco SQLite, namizno upravljanje naprav in licenc ter uvoz iz starega formata. Produkcijska postavitev in zamenjava zgodovinskih ključev ostajata skrbniška koraka. Testi niso spremenili uporabniških licenc.
 - Uspešna sta bila nabora 102 odjemalskih in petih skrbniških preizkusov. Na Windows je administratorska aplikacija izdala testno licenco, odjemalec jo je aktiviral, sprejel dva projekta v isti instanci in se brez testnega API-ja ponovno odprl prek datoteke `.bck`.
+
+## 11. 12. 2026 · Aktivna namizna izdaja in Windows paket
+
+- Ukaz za razvoj v VS Code uporablja interpreter iz aktivnega imenika venv. Razvojni zagon je samostojen po premiku zgodovinske mape Licence.
+- Izdelava Windows kandidata preveri različico, produkcijsko predpono HTTPS in javni ključ Ed25519. Izdela arhiv z namestitvenim skriptom in SHA-256. Preizkusni paket je bil zgrajen z izmišljenimi parametri, nameščen v ločeno mapo in zagnan brez spreminjanja registracije projektnih datotek.
+- Odpravljeno je sesutje med preizkusom zagonskega licenčnega okna. Licenčna zahteva teče v ozadju, rezultat se v obstoječi uporabniški tok vrne prek Qt signala.
+- Po združitvi projektnih in poročevalskih sprememb ter po popravku licenčnega zagona je uspešno prestalo vseh 103 namiznih regresijskih preizkusov.
