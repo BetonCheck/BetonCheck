@@ -6,23 +6,20 @@ import re
 
 APP_VERSION = "1.0.0"
 
-def _version_policy_url() -> str:
+def _deployment_settings() -> dict:
     deployment = Path(__file__).with_name("licensing") / "deployment.json"
-    if deployment.is_file():
-        try:
-            public = json.loads(deployment.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return ""
-        if not isinstance(public, dict):
-            return ""
-        if "version_policy_url" in public:
-            url = public["version_policy_url"]
-            return url.strip() if isinstance(url, str) else ""
-    return os.environ.get("BETONCHECK_VERSION_URL", "").strip()
+    try:
+        public = json.loads(deployment.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return public if isinstance(public, dict) else {}
 
 
-# Managed releases may bundle a policy endpoint. Standard releases keep a local baseline.
-VERSION_CHECK_URL = _version_policy_url()
+_public = _deployment_settings()
+SANDBOX_BUILD = _public.get("sandbox_build") is True
+_policy_url = _public.get("version_policy_url", os.environ.get("BETONCHECK_VERSION_URL", ""))
+# Sandbox builds never apply the public release policy.
+VERSION_CHECK_URL = _policy_url.strip() if not SANDBOX_BUILD and isinstance(_policy_url, str) else ""
 
 _semver_re = re.compile(r"^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?")
 

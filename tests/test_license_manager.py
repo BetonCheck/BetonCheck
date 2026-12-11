@@ -2,6 +2,7 @@ import base64
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import os
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -11,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from betoncheck.core.update_storage import appdata_dir
 from betoncheck.gui.license_ui import LicenseDialog, LicenseWorker, StartupSplash
 from betoncheck.gui.startup import Startup
 from betoncheck.licensing.manager import LicenseManager, LicenseResult, licensing_origin
@@ -87,6 +89,16 @@ class LicenseManagerTests(unittest.TestCase):
         with patch.object(self.manager, "_call", return_value=("invalid_key", None)):
             self.assertEqual(self.manager.activate("BOGUS").status, "invalid_key")
         self.assertEqual(self.manager.storage.read(), self.signed())
+
+    def test_sandbox_settings_directory_isolated_from_normal_licenses(self):
+        env = "APPDATA" if os.name == "nt" else "XDG_CONFIG_HOME"
+        with patch.dict(os.environ, {env: str(self.root)}):
+            with patch("betoncheck.core.update_storage.SANDBOX_BUILD", False):
+                production = appdata_dir()
+            with patch("betoncheck.core.update_storage.SANDBOX_BUILD", True):
+                sandbox = appdata_dir()
+        self.assertEqual(production, self.root / "BetonCheck")
+        self.assertEqual(sandbox, self.root / "BetonCheckSandbox")
 
     def test_server_controls_policy_up_to_seven_days_and_can_require_online(self):
         now = self.claims["checked_at"]

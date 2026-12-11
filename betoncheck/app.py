@@ -10,6 +10,7 @@ from betoncheck.core.update_storage import appdata_dir
 from betoncheck.gui.project_instance import ProjectInstance, is_project_argument
 from betoncheck.gui.ui_language import install_language
 from betoncheck.localization import language_code, tr
+from betoncheck.versioning import SANDBOX_BUILD
 
 def main():
     parser = argparse.ArgumentParser(description="BetonCheck")
@@ -21,6 +22,8 @@ def main():
     app = QApplication([sys.argv[0], *qt_args])
     settings_dir = appdata_dir()
     if args.register_project_files:
+        if SANDBOX_BUILD:
+            parser.error("Stripe sandbox builds cannot register project file associations.")
         from betoncheck.gui.windows_association import register_project_files
         try:
             register_project_files(settings_dir, sys.argv[0])

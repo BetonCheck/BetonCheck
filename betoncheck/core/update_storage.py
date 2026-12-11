@@ -3,12 +3,14 @@ from pathlib import Path
 import json
 import os
 
+from betoncheck.versioning import SANDBOX_BUILD
+
 def appdata_dir() -> Path:
     if os.name == "nt":
         base = Path(os.environ.get("APPDATA", Path.home()))
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    p = base / "BetonCheck"
+    p = base / ("BetonCheckSandbox" if SANDBOX_BUILD else "BetonCheck")
     p.mkdir(parents=True, exist_ok=True)
     return p
 
