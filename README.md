@@ -4,51 +4,28 @@ Namizna aplikacija za projektantske kontrole armiranobetonskih elementov. Kontro
 
 ---
 
-## Version policy JSON (primer)
+## Zagon in preizkus na Windows
 
-Objavi JSON na GitHub (raw URL) ali drug HTTP endpoint:
-
-```json
-{
-  "min_required_version": "1.0.0",
-  "latest_version": "1.0.0"
-}
+```powershell
+py -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\python.exe run.py
 ```
 
-### Nastavitev URL
+V VS Code izberite **BetonCheck – lokalni razvoj**. Pri prvem zagonu program odpre aktivacijo, če veljavne licence še ni. Za preizkus razvoja uporabite konfigurirani HTTPS licenčni API ali odobren lokalni preizkus.
 
-Aplikacija bere URL iz env spremenljivke:
-
-- `BETONCHECK_VERSION_URL`
-
-Spremenljivko nastavite pri upravljani namestitvi, kjer želite uporabljati objavljeno politiko. Običajna namestitev brez tega naslova uporabi različico, vgrajeno v izdajo, in se lahko zažene brez omrežja.
-
----
-
-## Zagon (razvoj)
-
-```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# Linux/macOS: source .venv/bin/activate
-pip install -r requirements.txt
-python run.py --local-version-policy ../Licence/version_policy.json
+```powershell
+$env:QT_QPA_PLATFORM = 'offscreen'
+.\venv\Scripts\python.exe -m unittest discover -s tests
 ```
 
----
+## Preverjanje različice
 
-V VS Code izberite **BetonCheck – lokalni razvoj** in namestitev Python, v kateri so odvisnosti. Razvojni zagon preveri zahtevano različico iz navedene lokalne datoteke in ne zapisuje spletnega stanja preverjanja. Za običajni zagon uporabite `python run.py`.
-
-## Zagon upravljane namestitve brez povezave
-
-- Pri nastavljenem `BETONCHECK_VERSION_URL` aplikacija po uspešnem preverjanju shrani politiko in njen naslov v `update_state.json` v AppData/Config.
-- Ko nastavljeni naslov ni dosegljiv, ista politika velja do 24 ur od zadnjega uspešnega preverjanja. Po izteku se mora aplikacija znova povezati s strežnikom.
-
----
+Upravljana izdaja lahko v nastavitvah paketa določi `version_policy_url`. Politika uporablja `min_required_version` in `latest_version`. Javna aplikacija in namizna politika črpata različice iz [GitHub Releases](https://github.com/BetonCheck/BetonCheck/releases). Če izdaja nima oddaljene politike, velja različica iz paketa. Pri nastavljeni oddaljeni politiki se zadnji veljavni odgovor lahko začasno uporabi brez povezave. Licenčno potrdilo ima ločena pravila veljavnosti, ki jih določi licenčni strežnik.
 
 ## Aktivacija BetonChecka
 
-Licenčni ključ iz BetonCheckAdmin odpre vse računske module. Ob prvem zagonu ga prilepite v aktivacijsko okno. Stanje in veljavnost lahko pozneje pregledate v **O programu → Licenca**. Za postavitev API-ja, začasno delo brez povezave in migracijo glejte [Licenčni sistem](LICENSE_SYSTEM.md).
+Licenčni ključ iz spletnega portala BetonCheck odpre vse računske module. Ob prvem zagonu ga prilepite v aktivacijsko okno. Stanje in veljavnost lahko pozneje pregledate v **O programu → Licenca**. Za postavitev API-ja, začasno delo brez povezave in migracijo glejte [Licenčni sistem](LICENSE_SYSTEM.md).
 
 ## Kontrole MSN in MSU
 
@@ -70,3 +47,5 @@ Na začetnem zaslonu lahko ustvarite projekt iz predloge **AB nosilec**, **AB st
 ## Namestitev v Windows
 
 `build\build_windows.bat` pripravi `BetonCheck.exe`. `build\install_windows.ps1` namesti izvršno datoteko za trenutnega uporabnika in registrira odpiranje `.bck` z BetonCheckom. Pri neposrednem zagonu iz izvorne mape lahko datoteke povežete z `venv\Scripts\python.exe run.py --register-project-files`.
+
+Postopek `windows-release` na zahtevo izdela ZIP in SHA-256. Zahteva ujemanje različice z `APP_VERSION` ter preverjeno javno nastavitev licenčnega API-ja. Pred objavo namestitvene izdaje preverite aktivacijo v nameščeni različici. [Navodila za distribucijo](https://github.com/BetonCheck/BCAdmin/blob/feature/bolt-distribution-commerce/docs/BOLT_COMMERCE.md)
