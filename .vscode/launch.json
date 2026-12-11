@@ -7,8 +7,8 @@
             "request": "launch",
             "program": "${workspaceFolder}/run.py",
             "cwd": "${workspaceFolder}",
-            "args": ["--local-version-policy", "${workspaceFolder}/../Licence/version_policy.json"],
-            "console": "integratedTerminal"
+            "console": "integratedTerminal",
+            "python": "${workspaceFolder}/venv/Scripts/python.exe"
         }
     ]
 }

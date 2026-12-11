@@ -1,14 +1,17 @@
 from __future__ import annotations
-from dataclasses import dataclass
-from typing import Any, Dict, Optional
-from pathlib import Path
-import json
-import re
+
 import datetime as dt
+import json
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+import re
+from typing import Literal
+
 import requests
 
-from betoncheck.versioning import APP_VERSION, VERSION_CHECK_URL, semver_lt
 from betoncheck.core.update_storage import load_update_state, save_update_state
+from betoncheck.versioning import APP_VERSION, VERSION_CHECK_URL, semver_lt
 
 
 class UpdateError(RuntimeError):
@@ -19,14 +22,18 @@ class UpdateError(RuntimeError):
 class UpdateConfig:
     url: str = VERSION_CHECK_URL
     timeout_s: int = 8
-    offline_grace_hours: int = 72
+    offline_grace_hours: int = 24
 
 
 @dataclass
 class UpdateResult:
-    policy: Dict[str, Any]
-    online: bool
-    latest_available: Optional[str] = None
+    policy: dict
+    source: Literal["release", "online", "cache", "development"]
+    latest_available: str | None = None
+
+    @property
+    def online(self) -> bool:
+        return self.source == "online"
 
 
 class UpdateManager:
@@ -36,106 +43,90 @@ class UpdateManager:
     def _now_utc(self) -> dt.datetime:
         return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
 
-    def _parse_time(self, s: str | None) -> Optional[dt.datetime]:
-        if not s:
+    @staticmethod
+    def _parse_time(value) -> dt.datetime | None:
+        if not isinstance(value, str):
             return None
         try:
-            return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
-        except Exception:
+            parsed = dt.datetime.fromisoformat(value)
+        except ValueError:
             return None
+        return parsed if parsed.tzinfo is not None else None
 
-    def fetch_policy_online(self) -> Dict[str, Any]:
-        r = requests.get(self.cfg.url, timeout=self.cfg.timeout_s)
-        if r.status_code != 200:
-            raise UpdateError(f"Version check failed: {r.status_code} {r.text}")
-        data = r.json()
-        if "min_required_version" not in data:
-            raise UpdateError("Version policy missing: min_required_version")
-        if "latest_version" not in data:
-            data["latest_version"] = data["min_required_version"]
-        return data
+    @staticmethod
+    def _parse_policy(data) -> dict:
+        if not isinstance(data, dict):
+            raise UpdateError("Politika različic mora biti objekt JSON.")
+        required = data.get("min_required_version")
+        latest = data.get("latest_version", required)
+        if not all(isinstance(value, str) and re.fullmatch(r"v?\d+\.\d+\.\d+", value)
+                   for value in (required, latest)) or semver_lt(latest, required):
+            raise UpdateError("Politika različic potrebuje veljavno minimalno in zadnjo različico.")
+        return {"min_required_version": required, "latest_version": latest}
 
-    def _check_clock_rollback(self, now: dt.datetime, cached: dict):
-        last_seen = self._parse_time(cached.get("last_seen_utc"))
-        if last_seen and now < last_seen:
-            raise UpdateError(
-                "Zaznana je bila sprememba sistemske ure nazaj. Zagon aplikacije je blokiran."
-            )
+    def fetch_policy_online(self) -> dict:
+        with requests.get(self.cfg.url, timeout=self.cfg.timeout_s) as response:
+            if response.status_code != 200:
+                raise UpdateError(f"Spletna politika različic je vrnila HTTP {response.status_code}.")
+            return self._parse_policy(response.json())
+
+    def _save_state(self, policy, last_success, last_seen):
+        try:
+            save_update_state({"policy_url": self.cfg.url, "last_policy": policy,
+                               "last_success_utc": last_success.isoformat(), "last_seen_utc": last_seen.isoformat()})
+        except OSError:
+            logging.getLogger(__name__).exception("Could not save version policy cache")
 
     def check_on_startup(self) -> UpdateResult:
+        if not self.cfg.url:
+            return self._version_result({"min_required_version": APP_VERSION, "latest_version": APP_VERSION}, "release")
+
         now = self._now_utc()
-        cached = load_update_state() or {}
+        cached = load_update_state()
+        if cached.get("policy_url") != self.cfg.url:
+            cached = {}
+        last_seen = self._parse_time(cached.get("last_seen_utc"))
+        if last_seen and now < last_seen:
+            raise UpdateError("Zaznana je bila sprememba sistemske ure nazaj. Zagon aplikacije je blokiran.")
 
-        self._check_clock_rollback(now, cached)
-
-        last_success = self._parse_time(cached.get("last_success_utc"))
-
-        online = True
         try:
             policy = self.fetch_policy_online()
-            save_update_state({
-                "last_success_utc": now.isoformat(),
-                "last_seen_utc": now.isoformat(),
-                "last_policy": policy,
-            })
-        except (requests.RequestException, UpdateError):
-            online = False
-            policy = cached.get("last_policy")
+        except (requests.RequestException, UpdateError, ValueError) as error:
+            return self._check_cached(cached, now, error)
 
-        if not policy:
+        # Record a validated policy even if it requires a newer release, so a
+        # subsequent offline launch cannot rely on an older cached minimum.
+        self._save_state(policy, now, now)
+        return self._version_result(policy, "online")
+
+    def _check_cached(self, cached, now, network_error):
+        last_success = self._parse_time(cached.get("last_success_utc"))
+        try:
+            policy = self._parse_policy(cached.get("last_policy"))
+        except UpdateError:
+            policy = None
+        if policy is None or last_success is None or last_success > now:
+            raise UpdateError("Spletna politika različic ni dosegljiva in za ta naslov ni veljavnega predpomnilnika.") from network_error
+        if now - last_success > dt.timedelta(hours=self.cfg.offline_grace_hours):
             raise UpdateError(
-                "Ni mogoče preveriti verzije (offline) in ni shranjenega uspešnega preverjanja."
-            )
-
-        if not online:
-            if not last_success:
-                raise UpdateError(
-                    "Offline: ni shranjenega časa zadnjega uspešnega preverjanja."
-                )
-
-            delta_hours = (now - last_success).total_seconds() / 3600.0
-
-            if delta_hours > self.cfg.offline_grace_hours:
-                raise UpdateError(
-                    f"Offline grace period ({self.cfg.offline_grace_hours} ur) je potekel. "
-                    "Poveži se na internet za version check."
-                )
-
-            save_update_state({
-                **cached,
-                "last_seen_utc": now.isoformat(),
-            })
-
-        return self._version_result(policy, online)
+                f"Obdobje uporabe brez spletnega preverjanja ({self.cfg.offline_grace_hours} ur) je poteklo. "
+                "Za zagon mora biti spletno preverjanje različice uspešno."
+            ) from network_error
+        self._save_state(policy, last_success, now)
+        return self._version_result(policy, "cache")
 
     def check_local_policy(self, path: Path) -> UpdateResult:
-        """Development preview using an explicit checkout file, without changing online state."""
+        """Use an explicitly selected development file without changing the managed cache."""
         try:
             policy = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError) as exc:
             raise UpdateError(f"Lokalne politike različic ni mogoče prebrati: {path}") from exc
-        if not isinstance(policy, dict):
-            raise UpdateError("Lokalna politika različic mora biti objekt JSON.")
-        required = policy.get("min_required_version")
-        latest = policy.get("latest_version", required)
-        if not all(isinstance(value, str) and re.fullmatch(r"v?\d+\.\d+\.\d+", value)
-                   for value in (required, latest)):
-            raise UpdateError("Lokalna politika različic potrebuje veljavno minimalno in zadnjo različico.")
-        return self._version_result(policy, online=False)
+        return self._version_result(self._parse_policy(policy), "development")
 
-    def _version_result(self, policy: dict, online: bool) -> UpdateResult:
-        min_req = str(policy.get("min_required_version", "0.0.0"))
-        latest = str(policy.get("latest_version", min_req))
-
-        if semver_lt(APP_VERSION, min_req):
-            raise UpdateError(
-                f"Ta verzija aplikacije ({APP_VERSION}) je prestara. Minimalna zahtevana verzija je {min_req}."
-            )
-
-        latest_available = latest if semver_lt(APP_VERSION, latest) else None
-
-        return UpdateResult(
-            policy=policy,
-            online=online,
-            latest_available=latest_available
-        )
+    @staticmethod
+    def _version_result(policy, source) -> UpdateResult:
+        required = policy["min_required_version"]
+        latest = policy["latest_version"]
+        if semver_lt(APP_VERSION, required):
+            raise UpdateError(f"Ta verzija aplikacije ({APP_VERSION}) je prestara. Minimalna zahtevana verzija je {required}.")
+        return UpdateResult(policy, source, latest if semver_lt(APP_VERSION, latest) else None)

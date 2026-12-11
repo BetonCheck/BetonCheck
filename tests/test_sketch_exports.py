@@ -10,6 +10,7 @@ from reportlab.graphics.renderPDF import drawToString
 
 from betoncheck.core.calculation import calculate_element
 from betoncheck.core.models import Element, Project, TaskInstance
+from betoncheck.gui.export_file import available_export_path
 from betoncheck.gui.results_overview import ResultRow, results_csv
 from betoncheck.reporting.element_diagram import ElementDiagram, element_views
 from betoncheck.reporting.pdf_report import build_project_report_pdf
@@ -25,7 +26,7 @@ class SketchExportTests(unittest.TestCase):
                         name="Čelni prerez & opombe", inputs=definition.default_element_inputs(),
                         chosen_reinf=definition.default_chosen_reinf(),
                     )
-                    if mode in {"moment", "deflections"}:
+                    if mode in {"moment", "deflections", "stress"}:
                         calculate_element(definition, element)
                     diagram = ElementDiagram(definition, element)
                     svg = diagram.svg(mode)
@@ -116,6 +117,21 @@ class SketchExportTests(unittest.TestCase):
                     build_project_report_pdf(output, Project(name="Druga izdaja").to_dict())
             self.assertEqual(output.read_bytes(), original)
             self.assertEqual(list(output.parent.iterdir()), [output])
+
+    def test_pdf_export_protects_existing_and_reserved_names(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            output = folder / "Porocilo-AB-026-R03.pdf"
+            output.write_bytes(b"Already issued")
+            reserved = folder / "Porocilo-AB-026-R03-02.pdf"
+            suggestion = available_export_path(output, reserved={reserved})
+            self.assertEqual(suggestion.name, "Porocilo-AB-026-R03-03.pdf")
+            with self.assertRaises(FileExistsError):
+                build_project_report_pdf(output, Project(name="Nova izdaja").to_dict(), replace_existing=False)
+            self.assertEqual(output.read_bytes(), b"Already issued")
+            self.assertEqual(list(folder.iterdir()), [output])
+            build_project_report_pdf(suggestion, Project(name="Nova izdaja").to_dict(), replace_existing=False)
+            self.assertTrue(suggestion.read_bytes().startswith(b"%PDF-"))
 
     def test_csv_uses_excel_locale_and_treats_names_as_text(self):
         data = results_csv([ResultRow("t", "Kontrola č", "e", "=3+4", "NE USTREZA", 1.005, False)])

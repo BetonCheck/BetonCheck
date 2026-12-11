@@ -3,8 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import isfinite, pi, sqrt
 from pathlib import Path
+from threading import Lock
 from typing import Callable
 from xml.sax.saxutils import escape
+
+from betoncheck.core.numeric_input import parse_number
+from betoncheck.localization import report_tr
 
 from .base import TaskMeta
 
@@ -23,6 +27,7 @@ CHECK_SCOPE = (
     "standarda, nacionalni dodatek, detajliranje in zahteve za obravnavani element."
 )
 NO_RESULT = "NEIZVEDENO"
+_report_fonts_lock = Lock()
 
 
 class FieldInputError(ValueError):
@@ -47,9 +52,9 @@ class Field:
         if not raw and (self.default is None or self.optional):
             return None
         try:
-            value = float(raw.replace(",", "."))
+            value = float(raw.replace(",", ".")) if self.choices else parse_number(raw, self.unit)
         except ValueError:
-            raise FieldInputError(self.key, f"{self.label} — vnesite število.") from None
+            raise FieldInputError(self.key, f"{self.label} — vnesite število ali računski izraz z ustrezno enoto.") from None
         if not isfinite(value) or not self.minimum <= value <= self.maximum:
             bounds = f"{self.minimum:g} do {self.maximum:g} {self.unit}".rstrip()
             raise FieldInputError(self.key, f"{self.label} — dovoljeni razpon je {bounds}.")
@@ -58,11 +63,13 @@ class Field:
         return value
 
     def display_input(self, value) -> str:
-        raw = str(value).strip()[:32]
+        raw = str(value).strip()
         try:
-            number = float(raw.replace(",", "."))
+            number = self.read({self.key: raw})
         except ValueError:
-            return f"{raw} {self.unit}".rstrip() if raw else "–"
+            return f"{raw[:32]} {self.unit}".rstrip() if raw else "–"
+        if number is None:
+            return "–"
         if self.choices:
             if number.is_integer() and 1 <= number <= len(self.choices):
                 return self.choices[int(number) - 1]
@@ -96,8 +103,12 @@ class ConcreteCheck:
     def default_chosen_reinf(self) -> dict:
         return {}
 
+    def normalized_inputs(self, inputs: dict, chosen_reinf: dict) -> dict:
+        values = self.default_element_inputs() | inputs
+        return {field.key: field.read(values) for field in self.fields}
+
     def run(self, inputs: dict, chosen_reinf: dict) -> dict:
-        values = {field.key: field.read(inputs) for field in self.fields}
+        values = self.normalized_inputs(inputs, chosen_reinf)
         evaluation = self.evaluate(values)
         if isinstance(evaluation, dict):
             return evaluation
@@ -109,7 +120,8 @@ class ConcreteCheck:
             return "IZRAČUNANO" if results.get("steps") else NO_RESULT
         return "USTREZA" if all(row["ratio"] <= 1 for row in results["checks"]) else "NE USTREZA"
 
-    def report_chapter(self, task_title: str, elements: list[dict], *, include_sketches: bool = False) -> list:
+    def report_chapter(self, task_title: str, elements: list[dict], *, include_sketches: bool = False,
+                       include_interaction: bool = True) -> list:
         from reportlab.lib import colors
         from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
@@ -119,42 +131,46 @@ class ConcreteCheck:
         font_name = styles["BodyText"].fontName
 
         flow = [Paragraph(escape(task_title), styles["Heading2"])]
-        has_diagram = any(element.get("results", {}).get("interaction") for element in elements)
+        has_diagram = include_interaction and any(element.get("results", {}).get("interaction") for element in elements)
         descriptions = (self.basis, CHECK_SCOPE) if has_diagram else (self.basis, self.meta.description, CHECK_SCOPE)
         for description in descriptions:
-            flow.append(Paragraph(escape(description.translate(PDF_SYMBOLS)), styles["BodyText"]))
+            flow.append(Paragraph(escape(report_tr(description).translate(PDF_SYMBOLS)), styles["BodyText"]))
         for index, element in enumerate(elements):
             results = element.get("results", {})
-            interaction = results.get("interaction")
+            interaction = results.get("interaction") if include_interaction else None
             if index and interaction:
                 flow.append(PageBreak())
                 flow.append(Paragraph(escape(task_title), styles["Heading2"]))
-            status = self.summarize_status(results)
+            status = report_tr(element.get("status") or self.summarize_status(results))
             name = escape(element.get("name", "Element"))
             flow.append(Paragraph(f"{name} · {status}", styles["Heading3"]))
             inputs = element.get("inputs", {})
             input_pairs = []
             for field in self.fields:
-                input_pairs.append(f"{field.label} = {field.display_input(inputs.get(field.key, ''))}")
+                input_pairs.append(f"{report_tr(field.label)} = {report_tr(field.display_input(inputs.get(field.key, '')))}")
             input_text = Paragraph(escape("  |  ".join(input_pairs).translate(PDF_SYMBOLS)), styles["BodyText"])
-            if not interaction:
+            if self.meta.id == "sls_rect":
+                from betoncheck.reporting.compact_report import rectangular_inputs_table
+
+                flow.extend([rectangular_inputs_table(self, element), Spacer(1, 5)])
+            elif not interaction:
                 flow.append(input_text)
             if not results.get("checks"):
                 if results.get("steps"):
-                    flow.append(Paragraph(escape(results["details"].translate(PDF_SYMBOLS)), styles["BodyText"]))
+                    flow.append(Paragraph(escape(report_tr(results["details"]).translate(PDF_SYMBOLS)), styles["BodyText"]))
                     flow.extend(report_trace(results, self.sources))
                 if include_sketches:
                     flow.extend(report_element_sketches(self, element))
                 continue
-            flow.append(Paragraph(escape(results["details"].translate(PDF_SYMBOLS)), styles["BodyText"]))
-            rows = [["Kontrola", "Zahteva", "Meja", "Izkoriščenost", "Status"]]
+            flow.append(Paragraph(escape(report_tr(results["details"]).translate(PDF_SYMBOLS)), styles["BodyText"]))
+            rows = [[report_tr(heading) for heading in ("Kontrola", "Zahteva", "Meja", "Izkoriščenost", "Status")]]
             for row in results["checks"]:
                 rows.append([
-                    Paragraph(escape(row["label"]), styles["BodyText"]),
+                    Paragraph(escape(report_tr(row["label"])), styles["BodyText"]),
                     display_value(row["demand"], row["unit"]),
                     display_value(row["limit"], row["unit"]),
                     display_ratio(row["ratio"]),
-                    "OK" if row["ratio"] <= 1 else "NI OK",
+                    "OK" if row["ratio"] <= 1 else report_tr("NI OK"),
                 ])
             table = Table(rows, colWidths=(145, 85, 85, 77, 48), repeatRows=1, hAlign="LEFT")
             table.setStyle(TableStyle([
@@ -177,12 +193,12 @@ class ConcreteCheck:
                 drawing.width *= 0.88
                 drawing.height *= 0.88
                 flow.append(KeepTogether([
-                    Paragraph("Interakcijski diagram N–M", styles["Heading3"]),
+                    Paragraph(report_tr("Interakcijski diagram N–M"), styles["Heading3"]),
                     drawing,
-                    Paragraph(escape(demand), styles["BodyText"]),
+                    Paragraph(escape(report_tr(demand)), styles["BodyText"]),
                 ]))
                 flow.extend([PageBreak(), Paragraph(name, styles["Heading2"]),
-                             Paragraph("Vhodni podatki", styles["Heading3"]), input_text])
+                             Paragraph(report_tr("Vhodni podatki"), styles["Heading3"]), input_text])
             flow.extend(report_trace(results, self.sources, context=name if interaction else ""))
             if include_sketches:
                 flow.extend(report_element_sketches(self, element))
@@ -195,11 +211,15 @@ def report_font_name() -> str:
     from reportlab.pdfbase.ttfonts import TTFont
 
     font_name = "BetonCheckVera"
-    if font_name not in pdfmetrics.getRegisteredFontNames():
-        font_path = Path(reportlab_path).parent / "fonts" / "Vera.ttf"
-        pdfmetrics.registerFont(TTFont(font_name, str(font_path)))
-        pdfmetrics.registerFont(TTFont(font_name + "Bold", str(font_path.with_name("VeraBd.ttf"))))
-        pdfmetrics.registerFontFamily(font_name, normal=font_name, bold=font_name + "Bold")
+    with _report_fonts_lock:
+        if font_name not in pdfmetrics.getRegisteredFontNames():
+            font_path = Path(reportlab_path).parent / "fonts" / "Vera.ttf"
+            pdfmetrics.registerFont(TTFont(font_name, str(font_path)))
+            pdfmetrics.registerFont(TTFont(font_name + "Bold", str(font_path.with_name("VeraBd.ttf"))))
+            pdfmetrics.registerFont(TTFont(font_name + "Italic", str(font_path.with_name("VeraIt.ttf"))))
+            pdfmetrics.registerFont(TTFont(font_name + "BoldItalic", str(font_path.with_name("VeraBI.ttf"))))
+            pdfmetrics.registerFontFamily(font_name, normal=font_name, bold=font_name + "Bold",
+                                          italic=font_name + "Italic", boldItalic=font_name + "BoldItalic")
     return font_name
 
 
@@ -226,9 +246,9 @@ def report_trace(results: dict, sources: str = "", context: str = "") -> list:
         body.fontSize, body.leading = 9, 11
 
     def paragraph(value: str):
-        return Paragraph(escape(value.translate(PDF_SYMBOLS)), body)
+        return Paragraph(escape(report_tr(value).translate(PDF_SYMBOLS)), body)
 
-    flow = [Paragraph("Postopek izračuna", styles["Heading3"])]
+    flow = [Paragraph(report_tr("Postopek izračuna"), styles["Heading3"])]
     if sources:
         flow.append(paragraph(sources))
     steps = results.get("steps")
@@ -243,7 +263,7 @@ def report_trace(results: dict, sources: str = "", context: str = "") -> list:
         label, formula, value = values
         rows.append([
             paragraph(label),
-            Paragraph(math_markup(formula), formula_style(size=body.fontSize)),
+            Paragraph(math_markup(report_tr(formula)), formula_style(size=body.fontSize)),
             Paragraph(escape(value), formula_style(size=body.fontSize)),
         ])
     table = Table(rows, colWidths=(110, 239, 91), repeatRows=2 if context else 1, hAlign="LEFT")

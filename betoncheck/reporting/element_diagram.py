@@ -12,8 +12,11 @@ from reportlab.graphics.shapes import Circle, Drawing, Ellipse, Line, Path, Poly
 from reportlab.lib.colors import HexColor
 
 from betoncheck.core.models import Element
+from betoncheck.design import COLORS
+from betoncheck.localization import report_tr
 from betoncheck.reporting.interaction_plot import axis_limits
 from betoncheck.tasks.concrete_checks import FieldInputError, display_value, report_font_name, report_styles
+from betoncheck.tasks.service_checks import validate_rectangular_rows
 
 
 WIDTH, HEIGHT = 620, 355
@@ -29,7 +32,7 @@ VIEW_LABELS = {
     "section": "Prečni prerez", "plan": "Tloris preboja", "span": "Vzdolžni pogled",
     "wall": "Pogled na steno", "cover": "Detajl krovnega sloja",
     "anchorage": "Detajl palice", "bearing": "Območje lokalnega tlaka", "slenderness": "Razpon in statična višina",
-    "moment": "Diagram momentov", "deflections": "Diagram pomikov",
+    "moment": "Diagram momentov", "deflections": "Diagram pomikov", "stress": "Napetosti",
 }
 
 LEGACY_FIELDS = {
@@ -57,7 +60,9 @@ def element_views(task_id: str) -> tuple[str, ...]:
     if task_id in PUNCHING:
         return ("plan",)
     if task_id in RECTANGULAR | CIRCULAR:
-        return ("section", "span", "moment", "deflections") if task_id == "sls_deflection" else ("section",)
+        if task_id == "sls_deflection":
+            return ("section", "span", "moment", "deflections")
+        return ("section", "stress") if task_id == "sls_rect" else ("section",)
     detail = {
         "ec2_wall_detail": "wall", "ec2_cover": "cover", "ec2_anchorage": "anchorage",
         "ec2_local_bearing": "bearing", "sls_slenderness": "slenderness",
@@ -66,10 +71,17 @@ def element_views(task_id: str) -> tuple[str, ...]:
 
 
 class ElementDiagram:
-    def __init__(self, definition, element: Element | None, *, dark: bool = False):
+    def __init__(self, definition, element: Element | None, translate=report_tr, *, show_dimensions=True, print_style=False):
         self.definition = definition
         self.task_id = definition.meta.id
         self.element = element
+        self.translate = translate
+        self.show_dimensions = show_dimensions
+        self.print_style = print_style
+        self.section_rect: QRectF | None = None
+        self.dimension_labels: dict[str, QRectF] = {}
+        self.bar_zones: dict[bool, QRectF] = {}
+        self.inspection_zones: dict[str, QRectF] = {}
         self.values = self.read_values()
         self.steps = {
             row["label"]: numeric(row["value"]) for row in (element.results or {}).get("steps", ())
@@ -77,12 +89,17 @@ class ElementDiagram:
         } if element else {}
         profile = (element.results or {}).get("span_profile") if element else None
         self.span_profile = profile if isinstance(profile, dict) else {}
+        profile = (element.results or {}).get("section_profile") if element else None
+        self.section_profile = profile if isinstance(profile, dict) else {}
         self.font = report_font_name()
-        palette = (
-            ("#101c2c", "#22344c", "#e4ecfc", "#2b425f", "#ffbc76", "#81c1ff", "#285273")
-            if dark else ("#f8fbfb", "#eaf0f1", "#213842", "#e0eaed", "#9d3e12", "#14665f", "#b4d8d5")
+        self.background, self.grid, self.ink, self.concrete, self.steel, self.accent, self.zone = (
+            HexColor(COLORS[key]) for key in ("sketch_background", "sketch_grid", "text", "sketch_concrete",
+                                            "sketch_steel", "accent", "sketch_zone")
         )
-        self.background, self.grid, self.ink, self.concrete, self.steel, self.accent, self.zone = map(HexColor, palette)
+        if print_style:
+            self.background = HexColor("#ffffff")
+            self.concrete = HexColor("#f1f3f5")
+            self.steel = HexColor("#3d4d5c")
 
     def read_values(self):
         if self.element is None:
@@ -117,7 +134,7 @@ class ElementDiagram:
         if self.task_id == "shear_slab":
             for key, symbol in (("VEd", "VEd"), ("N", "NEd (+ tlak)")):
                 if key in self.values:
-                    loads.append(f"{symbol} = {display_value(self.values[key], 'kN')}")
+                    loads.append(f"{self.translate(symbol)} = {display_value(self.values[key], 'kN')}")
 
         note = "Shematski prikaz. Kotirane vrednosti so iz trenutnih vnosov."
         if mode == "plan":
@@ -128,6 +145,8 @@ class ElementDiagram:
             note = "Upogibni moment M(x) po razponu. Pozitivni predznak pomeni nateg spodaj."
         elif mode == "deflections":
             note = "Pomik glede na tetivo med podporama. Pozitivni predznak je navzdol."
+        elif mode == "stress":
+            note = "Tlak je pozitiven, nateg negativen. Beton in armatura imata ločeno merilo vodoravne osi."
         elif mode == "section" and self.task_id == "sls_round_nonlinear":
             depth = self.steps.get("Višina tlačne cone") or 0
             if depth and self.steps.get("Ukrivljenost") is not None:
@@ -137,15 +156,22 @@ class ElementDiagram:
         elif self.task_id in {"shear_slab", "uls_shear_detail"}:
             v = self.values
             if all(key in v for key in ("legs", "phi", "s")):
-                note += (
-                    f" Strižna armatura: {display_value(v['legs'], '')} krakov × "
-                    f"Ø{display_value(v['phi'], 'mm')}, razmik {display_value(v['s'], 'mm')}."
+                reinforcement = self.translate(
+                    "Strižna armatura: {legs} krakov × Ø{diameter}, razmik {spacing}.",
+                    legs=display_value(v["legs"], ""), diameter=display_value(v["phi"], "mm"),
+                    spacing=display_value(v["s"], "mm"),
                 )
-        return note, "  ·  ".join(loads)
+                return f"{self.translate(note)} {reinforcement}", "  ·  ".join(loads)
+        return self.translate(note), "  ·  ".join(loads)
 
     def drawing(self, mode: str, *, preview: bool = False) -> Drawing | None:
+        self.section_rect = None
+        self.dimension_labels.clear()
+        self.bar_zones.clear()
+        self.inspection_zones.clear()
         drawing = Drawing(WIDTH, HEIGHT)
-        drawing.add(Rect(0, 0, WIDTH, HEIGHT, fillColor=self.background, strokeColor=None if preview else self.grid))
+        if preview or not self.print_style:
+            drawing.add(Rect(0, 0, WIDTH, HEIGHT, fillColor=self.background, strokeColor=None if preview else self.grid))
         if preview:
             for x in range(34, 600, 24):
                 self.line(drawing, x, 20, x, 335, self.grid, 0.6)
@@ -155,7 +181,7 @@ class ElementDiagram:
         renderer = {
             "section": self.section, "plan": self.plan, "span": self.span, "wall": self.wall,
             "cover": self.cover, "anchorage": self.anchorage, "bearing": self.bearing,
-            "slenderness": self.slenderness,
+            "slenderness": self.slenderness, "stress": self.stress_profile,
             "moment": lambda surface: self.span_chart(surface, mode),
             "deflections": lambda surface: self.span_chart(surface, mode),
         }.get(mode)
@@ -166,10 +192,10 @@ class ElementDiagram:
                 return None
             message = (
                 "Za prikaz diagrama izračunajte izbrani element."
-                if self.element is not None and mode in {"moment", "deflections"}
+                if self.element is not None and mode in {"moment", "deflections", "stress"}
                 else "Za prikaz izberite element in preverite vnose."
             )
-            self.text(drawing, 310, 170, message, centered=True)
+            self.text(drawing, 310, 170, self.translate(message), centered=True)
         return drawing
 
     def svg(self, mode: str, *, preview: bool = False) -> bytes | None:
@@ -178,14 +204,15 @@ class ElementDiagram:
             return None
         data = drawToString(diagram)
         note, loads = self.caption(mode)
-        title = f"{self.element.name} · {VIEW_LABELS[mode]}" if self.element else VIEW_LABELS[mode]
+        view = self.translate(VIEW_LABELS[mode])
+        title = f"{self.element.name} · {view}" if self.element else view
         data = sub(r"<!DOCTYPE svg[^>]*>\s*", "", data, count=1)
         data = data.replace("<title>...</title>", f"<title>{escape(title)}</title>")
         data = data.replace("<desc>...</desc>", f"<desc>{escape(' '.join(filter(None, (note, loads))))}</desc>")
         return data.replace(f"font-family: {self.font};", "font-family: sans-serif;").encode("utf-8")
 
     def text(self, p, x, y, text, *, centered=False, color=None):
-        p.add(String(x, HEIGHT - y, text, textAnchor="middle" if centered else "start",
+        p.add(String(x, HEIGHT - y, self.translate(text), textAnchor="middle" if centered else "start",
                      fontName=self.font, fontSize=16, fillColor=color or self.ink))
 
     @staticmethod
@@ -209,7 +236,9 @@ class ElementDiagram:
             half = sqrt(max(0, radius**2 - (axis - cy)**2))
             self.line(p, cx - half, axis, cx + half, axis, self.accent, dash=True)
 
-    def dimension(self, p, start, end, label):
+    def dimension(self, p, start, end, label, *, field=None):
+        if not self.show_dimensions:
+            return
         x1, y1 = start
         x2, y2 = end
         self.line(p, x1, y1, x2, y2, self.accent)
@@ -217,10 +246,14 @@ class ElementDiagram:
             for x in (x1, x2):
                 self.line(p, x, y1 - 5, x, y1 + 5, self.accent)
             self.text(p, (x1 + x2) / 2, y1 + 22, label, centered=True, color=self.accent)
+            if field:
+                self.dimension_labels[field] = QRectF((x1 + x2) / 2 - 60, y1 + 5, 120, 25)
         else:
             for y in (y1, y2):
                 self.line(p, x1 - 5, y, x1 + 5, y, self.accent)
             self.text(p, x1 + 10, (y1 + y2) / 2 + 5, label, color=self.accent)
+            if field:
+                self.dimension_labels[field] = QRectF(x1 + 7, (y1 + y2) / 2 - 13, 118, 25)
 
     @staticmethod
     def fit(b, h, width=330, height=208, x=258, y=157):
@@ -247,16 +280,67 @@ class ElementDiagram:
         if not b or not h or min(b, h) <= 0:
             return False
         rect, scale = self.fit(b, h)
+        self.section_rect = rect
+        moment = v.get("M", v.get("MEd", 0))
+        strip = rect.height() / 4
+        top = QRectF(rect.left(), rect.top(), rect.width(), strip)
+        bottom = QRectF(rect.left(), rect.bottom() - strip, rect.width(), strip)
+        self.inspection_zones.update(section=rect, compression=(top if moment > 0 else bottom if moment < 0 else rect),
+                                     tension=(bottom if moment > 0 else top if moment < 0 else rect))
         self.outline(p, rect, circle=round_section)
         if round_section:
             note = self.circular_bars(p, rect, scale, h)
-            self.dimension(p, (rect.left(), rect.bottom() + 16), (rect.right(), rect.bottom() + 16), f"D = {display_value(h, 'mm')}")
+            self.dimension(p, (rect.left(), rect.bottom() + 16), (rect.right(), rect.bottom() + 16),
+                           f"D = {display_value(h, 'mm')}", field="D")
         else:
+            axis = self.section_profile.get("axis")
+            if axis is not None and 0 < axis < h:
+                depth = axis * scale
+                top_compressed = self.section_profile["concrete"][0][1] > 0
+                zone_top = rect.top() if top_compressed else rect.top() + depth
+                zone_height = depth if top_compressed else rect.height() - depth
+                p.add(Rect(rect.left(), HEIGHT - zone_top - zone_height, rect.width(), zone_height,
+                           fillColor=self.zone, strokeColor=self.ink, strokeWidth=1))
+                self.line(p, rect.left(), rect.top() + depth, rect.right(), rect.top() + depth, self.accent, dash=True)
             note = self.rectangular_bars(p, rect, scale, b, h)
-            self.dimension(p, (rect.left(), rect.bottom() + 16), (rect.right(), rect.bottom() + 16), f"b = {display_value(b, 'mm')}")
-            self.dimension(p, (rect.right() + 15, rect.top()), (rect.right() + 15, rect.bottom()), f"h = {display_value(h, 'mm')}")
+            self.dimension(p, (rect.left(), rect.bottom() + 16), (rect.right(), rect.bottom() + 16),
+                           f"b = {display_value(b, 'mm')}", field="b")
+            self.dimension(p, (rect.right() + 15, rect.top()), (rect.right() + 15, rect.bottom()),
+                           f"h = {display_value(h, 'mm')}", field="h")
         if note:
             self.text(p, 310, 325, note, centered=True, color=self.steel)
+        return True
+
+    def stress_profile(self, p):
+        concrete = self.section_profile.get("concrete", [])
+        steel = self.section_profile.get("steel", [])
+        height = self.values.get("h")
+        if not height or not concrete or not steel:
+            return False
+        y_top, y_bottom = 80, 285
+        axis = self.section_profile.get("axis")
+        if axis is not None:
+            y_axis = y_top + (y_bottom - y_top) * axis / height
+            self.line(p, 32, y_axis, 588, y_axis, self.accent, 1, dash=True)
+            self.text(p, 310, 318, self.translate("Nevtralna os od zgoraj · {depth}",
+                                                 depth=display_value(axis, "mm")), centered=True)
+        for label, series, cx, color in (
+            ("Beton [MPa]", concrete, 155, self.accent),
+            ("Armatura [MPa]", steel, 465, self.steel),
+        ):
+            self.text(p, cx, 53, self.translate(label), centered=True)
+            self.line(p, cx, y_top - 9, cx, y_bottom + 9, self.ink)
+            scale = 91 / max(1, max(abs(value) for _, value in series))
+            points = [(cx + value * scale, y_top + depth / height * (y_bottom - y_top)) for depth, value in series]
+            if series is concrete:
+                for start, end in zip(points, points[1:]):
+                    self.line(p, *start, *end, color, 2.4)
+            for (x, y), (_, value) in zip(points, series):
+                self.line(p, cx, y, x, y, color, 1)
+                p.add(Circle(x, HEIGHT - y, 3.2, fillColor=color, strokeColor=None))
+                if value or y in (y_top, y_bottom):
+                    self.text(p, x - 30 if value > 0 else x + 31, y - 10,
+                              display_value(value, ""), centered=True, color=color)
         return True
 
     def circular_bars(self, p, rect, scale, diameter):
@@ -287,6 +371,11 @@ class ElementDiagram:
         rows = []
         if self.task_id in {"sls_rect", "sls_deflection"}:
             margin = v.get("side_axis")
+            if self.task_id == "sls_rect" and all(key in v for key in ("n", "nt", "diameter", "diameter_top", "a", "at", "side_axis")):
+                try:
+                    validate_rectangular_rows(v)
+                except FieldInputError as exc:
+                    return str(exc)
             for count, phi, offset, top in (("n", "diameter", "a", False), ("nt", "diameter_top", "at", True)):
                 if (n := v.get(count, 0)):
                     rows.append((n, v.get(phi), v.get(offset), top, margin))
@@ -308,9 +397,12 @@ class ElementDiagram:
                 if n is None or phi is None or a is None or not 1 <= n <= 100 or int(n) != n:
                     return "Preverite število, premer in odmik palic."
                 side = margin if margin is not None else phi / 2
-                if a <= phi / 2 or a >= h or side < phi / 2 or 2 * side + (n - 1) * phi > b:
+                if a <= phi / 2 or a >= h or (n > 1 and (side < phi / 2 or 2 * side + (n - 1) * phi > b)):
                     return "Vnesena razporeditev palic ni geometrijsko izvedljiva."
                 y = rect.top() + (a if top else h - a) * scale
+                if self.task_id == "sls_rect":
+                    self.bar_zones[top] = QRectF(rect.left(), y - max(7, phi * scale / 2), rect.width(),
+                                                2 * max(7, phi * scale / 2))
                 if margin is None and n > 1:
                     self.line(p, rect.left() + 3, y, rect.right() - 3, y, self.steel, 2, dash=True)
                 else:
@@ -356,6 +448,7 @@ class ElementDiagram:
         outer = max(r for r, _, _ in offsets)
         _, scale = self.fit(b + 2 * outer, h + 2 * outer, width=320, height=230)
         rect = QRectF(258 - b * scale / 2, 157 - h * scale / 2, b * scale, h * scale)
+        self.inspection_zones["support"] = rect
         for radius, label, color in offsets:
             delta = radius * scale
             outline = rect.adjusted(-delta, -delta, delta, delta)
@@ -363,9 +456,11 @@ class ElementDiagram:
                        rx=delta, ry=delta, fillColor=None, strokeColor=color, strokeWidth=1.6 if label else 1,
                        strokeDashArray=[6, 4] if label else None))
             if label:
+                self.inspection_zones[label] = outline
                 self.text(p, outline.right() + 9, outline.center().y() - (8 if label == "u1" else -17), label, color=color)
         self.outline(p, rect)
-        self.text(p, 258, 311, f"Steber {display_value(b, 'mm')} × {display_value(h, 'mm')}  ·  d = {display_value(d, 'mm')}", centered=True)
+        self.text(p, 258, 311, self.translate("Steber {b} × {h}  ·  d = {d}").format(
+            b=display_value(b, "mm"), h=display_value(h, "mm"), d=display_value(d, "mm")), centered=True)
         edge, opening = v.get("edge_gap"), v.get("opening_gap")
         if (edge is not None and edge <= 2 * d) or (opening is not None and opening <= 6 * d):
             self.text(p, 310, 337, "Vhodne razdalje ne dopuščajo prikazanega polnega obsega.", centered=True, color=self.steel)
@@ -393,7 +488,7 @@ class ElementDiagram:
             for x in range(93, 528, 62):
                 self.arrow(p, x, 93 if q > 0 else 156, 156 if q > 0 else 93)
             self.text(p, 310, 75, f"q = {display_value(q, 'kN/m')}", centered=True, color=self.accent)
-        self.dimension(p, (93, 249), (527, 249), f"l = {display_value(v['span'], 'm')}")
+        self.dimension(p, (93, 249), (527, 249), f"l = {display_value(v['span'], 'm')}", field="span")
         for key, x in (("MA", 93), ("MB", 527)):
             if key in v:
                 self.text(p, x, 307, f"{key} = {display_value(v[key], 'kNm')}", centered=True)
@@ -464,11 +559,12 @@ class ElementDiagram:
                 at, extreme = map(numeric, governing)
                 if at is not None and extreme is not None:
                     p.add(Circle(x_at(at), HEIGHT - y_at(extreme), 4.5, fillColor=self.accent, strokeColor=None))
+                    self.inspection_zones["deflection"] = QRectF(x_at(at) - 13, y_at(extreme) - 13, 26, 26)
                     limit = numeric(self.span_profile.get("limit"))
-                    bound = f"  ·  meja {display_value(limit, 'mm')}" if limit is not None else ""
-                    self.text(p, 315, 337,
-                              f"w = {display_value(extreme, 'mm')} pri x = {display_value(at, 'm')}{bound}",
-                              centered=True, color=self.accent)
+                    bound = self.translate("  ·  meja {limit}", limit=display_value(limit, "mm")) if limit is not None else ""
+                    label = self.translate("w = {deflection} pri x = {location}",
+                                           deflection=display_value(extreme, "mm"), location=display_value(at, "m"))
+                    self.text(p, 315, 337, label + bound, centered=True, color=self.accent)
             for x, label, color, dashed in ((117, "Skupaj", self.accent, False),
                                             (239, "Obtežba", self.steel, True), (385, "Krčenje", self.ink, True)):
                 self.line(p, x, 311, x + 24, 311, color, width=2, dash=dashed)
@@ -479,7 +575,9 @@ class ElementDiagram:
         v = self.values
         if any(key not in v for key in ("length", "t", "vs", "hs")):
             return False
-        self.outline(p, QRectF(106, 68, 408, 155))
+        panel = QRectF(106, 68, 408, 155)
+        self.outline(p, panel)
+        self.inspection_zones["wall"] = panel
         count = int(v["length"] / v["vs"])
         for i in range(1, min(count, 44) + 1):
             x = 106 + i * (408 * v["vs"] / v["length"] if count <= 44 else 408 / 45)
@@ -503,7 +601,7 @@ class ElementDiagram:
         self.outline(p, QRectF(102, 72, 388, 181))
         x = 102 + (c + phi / 2) * scale
         self.dot(p, x, 157, phi * scale / 2)
-        self.dimension(p, (102, 217), (102 + c * scale, 217), f"cnom = {display_value(c, 'mm')}")
+        self.dimension(p, (102, 217), (102 + c * scale, 217), f"cnom = {display_value(c, 'mm')}", field="chosen")
         self.text(p, 310, 299, f"Najbližja palica  ·  Ø{display_value(phi, 'mm')}", centered=True, color=self.steel)
         return True
 
@@ -515,7 +613,7 @@ class ElementDiagram:
         self.line(p, 127, 151, 493, 151, self.steel, 7)
         if v.get("mode") == 3:
             self.line(p, 127, 170, 493, 170, self.steel, 7)
-        self.dimension(p, (127, 231), (493, 231), f"Razpoložljivo: {display_value(v['available'], 'mm')}")
+        self.dimension(p, (127, 231), (493, 231), f"Razpoložljivo: {display_value(v['available'], 'mm')}", field="available")
         self.text(p, 310, 298, f"Jeklena palica  ·  Ø{display_value(v['phi'], 'mm')}", centered=True, color=self.steel)
         return True
 
@@ -524,6 +622,7 @@ class ElementDiagram:
         if any(key not in v for key in ("a", "h", "ac0", "ac1")):
             return False
         self.outline(p, QRectF(111, 130, 398, 110))
+        self.inspection_zones["bearing"] = QRectF(147, 130, 326, 96)
         self.line(p, 253, 130, 147, 226, self.accent, dash=True)
         self.line(p, 367, 130, 473, 226, self.accent, dash=True)
         if v.get("force", 0):
@@ -537,8 +636,8 @@ class ElementDiagram:
         if "span" not in v or "d" not in v:
             return False
         self.outline(p, QRectF(93, 117, 385, 55))
-        self.dimension(p, (93, 219), (478, 219), f"l = {display_value(v['span'], 'm')}")
-        self.dimension(p, (493, 117), (493, 172), f"d = {display_value(v['d'], 'mm')}")
+        self.dimension(p, (93, 219), (478, 219), f"l = {display_value(v['span'], 'm')}", field="span")
+        self.dimension(p, (493, 117), (493, 172), f"d = {display_value(v['d'], 'mm')}", field="d")
         self.text(p, 310, 294, f"l / d = {display_value(v['span'] * 1000 / v['d'], '')}", centered=True)
         return True
 
@@ -568,7 +667,8 @@ def report_element_sketches(definition, element_data: dict) -> list:
         drawing.height *= scale
         note, loads = diagram.caption(mode)
         content = [
-            Paragraph(escape(f"{element.name} · Skica – {VIEW_LABELS[mode].lower()}"), styles["Heading3"]),
+            Paragraph(escape(f"{element.name} · {report_tr('Skica')} – {report_tr(VIEW_LABELS[mode]).lower()}"),
+                      styles["Heading3"]),
             drawing,
             Spacer(1, 4),
             Paragraph(escape(note), styles["BodyText"]),
