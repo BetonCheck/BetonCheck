@@ -19,16 +19,16 @@ Odjemalec preveri licenco pri vsakem zagonu ter približno vsakih 15 minut med u
 
 ## Arhitektura in postavitev
 
-- Javni repozitorij BetonCheck vsebuje odjemalca in preverjanje digitalnega podpisa. Produkcijski vir je obstoječa baza spletnega [portala BetonCheck](https://betoncheck.bolt.host/admin/login). Zasebni repozitorij BetonCheckAdmin ohranja starejša orodja, preskusni strežnik in lokalni testni vmesnik. Njegov običajni zagon odpre spletni portal. API za posodobitve ostaja ločen.
+- Repozitorij BetonCheck vsebuje odjemalca in preverjanje digitalnega podpisa. Produkcijski vir je obstoječa baza spletnega [portala BetonCheck](https://betoncheck.bolt.host/admin/login). Strežniške funkcije in spletni vmesnik so v [BetonCheck/BCAdmin](https://github.com/BetonCheck/BCAdmin/tree/fix/admin-dashboard-legacy-data).
 - Strežnik podpisuje potrdila z Ed25519. V njih so čas preverjanja, obdobje veljavnosti, psevdonim naprave, ID licence in ID aktivacije. Na Windows psevdonim izhaja iz zgoščene vrednosti sistemskega MachineGuid. Administrator vidi psevdonim, ne izvirnega identifikatorja. Klonirane namestitve Windows naj imajo različne sistemske identifikatorje.
 - Licenčni račun mora dodeliti sedeže transakcijsko, tudi ob sočasni aktivaciji. Odjemalec v uporabniško mapo BetonCheck atomsko zapiše podpisano potrdilo z zakritim ključem. Na Windows vsebino dodatno šifrira DPAPI v kontekstu trenutnega uporabnika.
-- Produkcijski odjemalec uporablja HTTPS in vgrajeni javni ključ iz `betoncheck/licensing/deployment.json`. Javna polja so `origin`, `ed25519_public_key` in izbirno `api_prefix`. Testni izvorni zagon sprejme `BETONCHECK_LICENSE_SERVER_URL` in `BETONCHECK_LICENSE_PUBLIC_KEY` iz okolja, kadar namestitvena datoteka ni prisotna. HTTP je dovoljen samo za lokalne regresije. Če nastavitve manjkajo, uporabniški program prikaže razlog in ostane v aktivaciji.
+- Namizni odjemalec uporablja produkcijski API HTTPS na obstoječem Boltu in zaupanja vreden javni ključ iz `betoncheck/licensing/deployment.json`. Ob manjkajoči konfiguraciji ostane v aktivacijskem oknu. Regresijski testi uporabljajo nadomestne odgovore in preskusne podpise.
 - Pred spremembo produkcijskih tabel izdelajte kopijo obstoječe spletne evidence in preizkusite migracijo v ločenem okolju. Produkcijski podpisni ključ sodi v strežniške Secrets. Omejite dostop do administratorskih poti in hitrost zahtev. V dnevnikih izključite avtorizacijske glave, ključe in telesa zahtev.
 - Lokalna zaščita pred spremembo ure zazna vračanje časa pred zadnjo podpisano kontrolo ali poznejši lokalni pregled. Lokalni administrator lahko spreminja izvršno okolje ali obnavlja stare kopije. Licenca brez povezave zato ne zagotavlja takojšnjega preklica ali zaščite pred lokalnim posegom.
 
 ## Protokol odjemalca v1
 
-Produkcijski Bolt uporablja pot /functions/v1/betoncheck-v1/license. Namestitveni paket potrebuje izrecno predpono API-ja in pripeti javni ključ, ki se ujema s produkcijskim podpisovalcem. Lokalni preskusni strežnik uporablja predpono /api/v1/license.
+Produkcijski Bolt uporablja pot `/functions/v1/betoncheck-v1/license` na `https://mtgcxtkmnodwdhcnmoee.supabase.co`. Namestitveni paket vsebuje pripeti javni ključ, ki se mora ujemati s produkcijskim podpisovalcem.
 
 | Metoda in dejanje | Namen |
 |---|---|
@@ -44,12 +44,10 @@ Stari lokalni Excelov zaganjalnik je prenesel celotno podpisano evidenco licenc 
 
 Pred dejanskim uvozom potrdite seznam upravičenih uporabnikov in prehod z modulskih pravic na celoten program. Na kopiji arhivske evidence zaženite suhi pregled iz zasebnega repozitorija. Uvoz zahteva izrecno potrditev in varnostno kopijo trenutne zbirke. Ohrani imetnika, status in lokalni dan veljavnosti; neznane datume označi v opombah. Staro vezavo, ki je ni mogoče varno preslikati v novi format naprave, ohrani kot rezervacijo do administratorske ponastavitve. Za ključ, ki je bil shranjen v zgodovini, priporočeni postopek pomeni izdajo novega ključa, preden je evidenca uporabna v produkciji.
 
-## Preverjanje in odprti koraki
+## Preverjanje in izdelava izdaje
 
-- Regresijski testi so v odjemalskem in spletnem repozitoriju. Pokriti so potek, podaljšanje, preklic, napačen ključ, sočasna aktivacija, druga naprava, ponastavitev, neveljaven podpis, izpad API-ja, obnovitev lokalnega potrdila ter testni uvoz z varnostno kopijo.
-- Namizni preizkus v Windows je uporabil dejanski lokalni API. BetonCheckAdmin je izdal ločeno testno licenco, BetonCheck jo je aktiviral, odprl dva dokumenta v isti instanci in naložil vseh 22 modulov. Po izklopu testnega API-ja je zagon prek povezave datotek v Windows uporabil veljavno predpomnjeno potrdilo in odprl izbrano datoteko `.bck`.
-- Izveden je bil suhi pregled lokalnih evidenc in preverjen podpis enega lokalnega arhiva s pripadajočim starim javnim ključem. Dejanske uporabniške licence in njihova vezava se niso spreminjale. Produkcijski javni naslov API-ja, namestitev produkcijske izdaje in upravljavec gostovanja še niso potrjeni.
-- Nameščeni `BetonCheck.exe` je v ločenem profilu sprejel testni ključ prek lokalnega HTTPS in odprl glavno okno. Neznana CA je bila zavrnjena. Objavljena domena `betoncheck.bolt.host` je pri preverjanju POST na `/api/v1/license/activate` vrnila 404 HTML. To še ni potrditev produkcijske integracije.
-- Ponovni zagon nameščenega EXE je prek lokalnega HTTPS osvežil licenco, zaščitil lokalni predpomnilnik z DPAPI in odprl izbrani projekt. Celoten odjemalski regresijski nabor vsebuje 103 preizkuse. Spletna koda, SQL migracija in navodila za obstoječo Bolt Database so v [veji BetonCheckAdmin](https://github.com/BetonCheck/BetonCheckAdmin/tree/web/centralized-licensing). Migracija je bila preizkušena v ločeni zbirki, spletni paket se zgradi, dva testa Deno pa preverita podpis in skrbniške pravice. Pregledani popravek še potrebuje objavo in uspešen produkcijski preizkus.
+Odjemalski regresijski testi preverjajo veljavnost podpisov, zaščito in obnovitev lokalnega potrdila, časovno okno za delo brez povezave, potek in preklic ter odziv na napake. Strežniške transakcije za ponastavitev naprave in zamenjavo ključa se preverjajo z izmišljenimi podatki v repozitoriju BCAdmin.
 
-Za pakiranje s PyInstallerjem uporabite `build/package_windows.ps1`. Produkcijska izdelava zahteva konfiguracijo oddaljenega HTTPS in produkcijski javni ključ. Z `-LoopbackTest` se izdela ločeni preizkusni EXE. `build/install_windows.ps1` podpira `-InstallDirectory` in `-SkipAssociation` za namestitev brez spreminjanja obstoječe povezave `.bck`.
+Uporabi `build/release_windows.ps1` in v okolju izdaje nastavi `BCK_RELEASE_PUBLIC_KEY` na zaupanja vreden obstoječi javni ključ. Gradnja primerja ključ z odgovorom produkcijskega API-ja in se ustavi ob neujemanju ali nedosegljivem API-ju. Ko je javni katalog izdaj na Boltu pripravljen, lahko za politiko posodobitev nastaviš `BCK_RELEASE_VERSION_URL` na `https://mtgcxtkmnodwdhcnmoee.supabase.co/functions/v1/storefront/version`. Izvorni razvoj brez datoteke deployment.json ne zahteva lokalnega strežnika. `build/install_windows.ps1` podpira namestitev v ločeno mapo z možnostma `-InstallDirectory` in `-SkipAssociation`.
+
+[Postopek objave in obnovitve podpisovanja](https://github.com/BetonCheck/BCAdmin/blob/fix/admin-dashboard-legacy-data/docs/WEB_DEPLOYMENT.md)

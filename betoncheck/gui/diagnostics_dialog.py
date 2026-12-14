@@ -74,12 +74,10 @@ class DiagnosticsDialog(QDialog):
     def refresh_text(self, extra: str | None = None):
         state = load_update_state() or {}
         proxies = self.get_proxies()
-        env_url = os.environ.get("BETONCHECK_VERSION_URL", "")
 
         lines = [
             f"APP_VERSION: {APP_VERSION}",
             f"VERSION_CHECK_URL (effective): {VERSION_CHECK_URL}",
-            f"BETONCHECK_VERSION_URL (env): {env_url if env_url else '<not set>'}",
             "",
             f"Python: {sys.version.replace(os.linesep, ' ')}",
             f"Platform: {platform.platform()}",

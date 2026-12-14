@@ -1,8 +1,9 @@
 from __future__ import annotations
 import json
-import os
 from pathlib import Path
 import re
+
+from betoncheck.licensing.settings import BOLT_VERSION_URL
 
 APP_VERSION = "1.0.0"
 
@@ -15,10 +16,9 @@ def _version_policy_url() -> str:
             return ""
         if not isinstance(public, dict):
             return ""
-        if "version_policy_url" in public:
-            url = public["version_policy_url"]
-            return url.strip() if isinstance(url, str) else ""
-    return os.environ.get("BETONCHECK_VERSION_URL", "").strip()
+        if public.get("version_policy_url") == BOLT_VERSION_URL:
+            return BOLT_VERSION_URL
+    return ""
 
 
 # Managed releases may bundle a policy endpoint. Standard releases keep a local baseline.

@@ -53,10 +53,9 @@ def device_fingerprint():
 
 def licensing_origin(value):
     url = urlsplit(value)
-    if (url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password or
-            url.query or url.fragment or url.path.rstrip("/") or
-            (url.scheme == "http" and url.hostname not in {"localhost", "127.0.0.1", "::1"})):
-        raise ValueError("Expected an HTTPS origin or loopback HTTP")
+    if (url.scheme != "https" or not url.hostname or url.username or url.password or
+            url.query or url.fragment or url.path not in ("", "/")):
+        raise ValueError("Expected an HTTPS origin")
     return value.rstrip("/")
 
 
