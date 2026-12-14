@@ -16,9 +16,7 @@ jobs:
     environment: windows-release
     env:
       RELEASE_VERSION: ${{ inputs.version }}
-      BCK_RELEASE_ORIGIN: ${{ vars.BCK_RELEASE_ORIGIN }}
       BCK_RELEASE_PUBLIC_KEY: ${{ vars.BCK_RELEASE_PUBLIC_KEY }}
-      BCK_RELEASE_API_PREFIX: ${{ vars.BCK_RELEASE_API_PREFIX }}
       BCK_RELEASE_VERSION_URL: ${{ vars.BCK_RELEASE_VERSION_URL }}
     steps:
       - uses: actions/checkout@v4

@@ -1,5 +1,12 @@
 # Razvojni dnevnik
 
+## 14. december 2026 · ločitev namiznega okolja in Bolta
+
+- Namizni zagon uporablja samo produkcijski Bolt HTTPS za licenciranje. Ohranja pripeti javni ključ, preverjanje potrdila, DPAPI in obstoječa pravila uporabe brez povezave. Gradnja Windows izdaje zahteva delujoč podpisovalec in ujemanje pripetega javnega ključa.
+- Lokalna spletna mapa, pregledni checkout in razvojni prototip licenčnega strežnika so v preverjenem arhivu zunaj aktivnega projekta. Izvorni namizni zagon je po selitvi dosegel aktivacijsko okno in vseh 107 regresijskih testov namiznega programa je uspelo. Spletna gradnja in izolirani transakcijski preizkusi licenc so uspeli.
+- Produkcijski `license-admin`, `vault-import` in `storefront/manage` so brez prijave vrnili HTTP 401. Produkcijski licenčni API vrača `503 signing_unavailable`; Bolt obe podpisni spremenljivki Ed25519 označuje kot manjkajoči. Produkcijsko aktivacijo in namestitveno izdajo je zato treba potrditi po obnovitvi istega para. Javni cenik je prazen in katalog izdaj vrača HTTP 503. Objavljene strežniške funkcije in podatkovna zbirka v tej iteraciji niso bile posodobljene.
+
+
 ## 14. december 2026 · Uskladitev stanj licence
 
 - Namizni odjemalec prikaže oznako licenčnega paketa iz podpisanega potrdila in razlikuje začasno blokado od trajne razveljavitve. Znana blokada prekine tudi uporabo predpomnjenega potrdila brez povezave, dokler je znova ne potrdi strežnik.
