@@ -12,11 +12,9 @@ try {
     $sourceVersion = & $pythonPath -c "from betoncheck.versioning import APP_VERSION; print(APP_VERSION)"
     if ($LASTEXITCODE -ne 0 -or $sourceVersion -ne $Version) { throw 'Release version must equal APP_VERSION.' }
     $versionPolicy = $env:BCK_RELEASE_VERSION_URL
-    if ($versionPolicy) {
-        $boltPolicy = & $pythonPath -c "from betoncheck.licensing.settings import BOLT_VERSION_URL; print(BOLT_VERSION_URL)"
-        if ($LASTEXITCODE -ne 0 -or $versionPolicy -cne $boltPolicy) {
-            throw 'Use the production Bolt version-policy URL.'
-        }
+    $boltPolicy = & $pythonPath -c "from betoncheck.licensing.settings import BOLT_VERSION_URL; print(BOLT_VERSION_URL)"
+    if ($LASTEXITCODE -ne 0 -or -not $versionPolicy -or $versionPolicy -cne $boltPolicy) {
+        throw 'Set BCK_RELEASE_VERSION_URL to the production Bolt version-policy URL.'
     }
     if (-not $env:BCK_RELEASE_PUBLIC_KEY) { throw 'Set the trusted production Ed25519 public key.' }
     $pin = [Convert]::FromBase64String($env:BCK_RELEASE_PUBLIC_KEY)

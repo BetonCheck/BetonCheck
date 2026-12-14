@@ -48,6 +48,31 @@ Pred dejanskim uvozom potrdite seznam upravičenih uporabnikov in prehod z modul
 
 Odjemalski regresijski testi preverjajo veljavnost podpisov, zaščito in obnovitev lokalnega potrdila, časovno okno za delo brez povezave, potek in preklic ter odziv na napake. Strežniške transakcije za ponastavitev naprave in zamenjavo ključa se preverjajo z izmišljenimi podatki v repozitoriju BCAdmin.
 
-Uporabi `build/release_windows.ps1` in v okolju izdaje nastavi `BCK_RELEASE_PUBLIC_KEY` na zaupanja vreden obstoječi javni ključ. Gradnja primerja ključ z odgovorom produkcijskega API-ja in se ustavi ob neujemanju ali nedosegljivem API-ju. Ko je javni katalog izdaj na Boltu pripravljen, lahko za politiko posodobitev nastaviš `BCK_RELEASE_VERSION_URL` na `https://mtgcxtkmnodwdhcnmoee.supabase.co/functions/v1/storefront/version`. Izvorni razvoj brez datoteke deployment.json ne zahteva lokalnega strežnika. `build/install_windows.ps1` podpira namestitev v ločeno mapo z možnostma `-InstallDirectory` in `-SkipAssociation`.
+V repozitoriju **BetonCheck/BetonCheck → Settings → Secrets and variables → Actions → Variables** nastavi:
+
+| Spremenljivka | Vrednost |
+|---|---|
+| `BCK_RELEASE_PUBLIC_KEY` | Base64 surovega 32-bajtnega javnega ključa obstoječega produkcijskega para Ed25519 iz zaupanja vredne shrambe. |
+| `BCK_RELEASE_VERSION_URL` | `https://mtgcxtkmnodwdhcnmoee.supabase.co/functions/v1/storefront/version` |
+
+Gradnja primerja javni ključ s [produkcijskim healthz](https://mtgcxtkmnodwdhcnmoee.supabase.co/functions/v1/betoncheck-v1/healthz). Bolt pred uspešnim odgovorom preveri ujemanje zasebnega in javnega ključa s podpisom vzorčnega sporočila. Gradnja nato vključi javni ključ v `deployment.json` v namestitvenem paketu. Ključ je za preverjanje licenčnih potrdil Ed25519. Datoteka SHA-256 preverja celovitost ZIP-a. Objava uporablja vgrajeni `GITHUB_TOKEN` z dovoljenjem `contents: write` v koraku objave.
+
+1. Posodobi `APP_VERSION` v `betoncheck/versioning.py` in spremembo vključi v privzeto vejo. Ročni zagon workflowa **BetonCheck Windows release** pripravi preizkusni artefakt.
+2. Za javno izdajo na potrjenem commitu privzete veje ustvari oznako `vX.Y.Z`, ki se ujema z `APP_VERSION`, in jo potisni na GitHub. Workflow zgradi `BetonCheck-X.Y.Z-windows-x64.zip`, preveri SHA-256, objavi oba artefakta v GitHub Releases in preveri odziv Bolta. Če odpove nalaganje, preveri morebiten osnutek iste izdaje in njegove artefakte pred ponovitvijo. Če odpove samo zadnji pregled Bolta, je GitHub Release že javna.
+3. Bolt bere izdaje iz GitHub Releases in vrne JSON s poljema `latest_version` in `min_required_version`. Ločena datoteka `version.json` za ta tok ni potrebna. Namizni program prek HTTPS preveri različici ter ob nedosegljivi politiki uporabi obstoječi časovno omejeni predpomnilnik.
+
+Izvorni razvoj brez datoteke deployment.json ne zahteva lokalnega strežnika. `build/install_windows.ps1` podpira namestitev v ločeno mapo z možnostma `-InstallDirectory` in `-SkipAssociation`.
+
+### Obnovitev ali prva vzpostavitev podpisnega para
+
+Najprej v skrbniškem trezorju ali odobreni varnostni kopiji poišči obstoječi produkcijski par. Njegov javni ključ preveri z uspešnim odgovorom obstoječega podpisovalca. Če nobena izdaja in nobeno licenčno potrdilo še nista uporabljala produkcijskega para, lahko skrbnik prvi par pripravi brez povezave, v zaščiteni mapi zunaj repozitorija. OpenSSL ob prvem ukazu zahteva geslo za šifrirani zasebni ključ. Zadnji ukaz izpiše samo javno vrednost za GitHub Variables.
+
+```text
+openssl genpkey -algorithm ED25519 -aes-256-cbc -out bck-ed25519-encrypted.pem
+openssl pkey -in bck-ed25519-encrypted.pem -pubout -out bck-ed25519-public.pem
+python -c "import base64; from pathlib import Path; from cryptography.hazmat.primitives.serialization import load_pem_public_key; print(base64.b64encode(load_pem_public_key(Path('bck-ed25519-public.pem').read_bytes()).public_bytes_raw()).decode())"
+```
+
+Šifrirani zasebni ključ in geslo hrani v odobrenem trezorju. Vnos prvega ključa v Bolt je ločen skrbniški postopek. Če je bil produkcijski par že uporabljen in ga ni mogoče obnoviti, je pred rotacijo potrebna odločitev o prehodu obstoječih potrdil in namestitev.
 
 [Postopek objave in obnovitve podpisovanja](https://github.com/BetonCheck/BCAdmin/blob/fix/admin-dashboard-legacy-data/docs/WEB_DEPLOYMENT.md)

@@ -86,6 +86,18 @@ class VersionPolicyTests(TestCase):
             with self.assertRaisesRegex(UpdateError, "prestara"):
                 manager.check_on_startup()
 
+    def test_published_policy_accepts_bolt_fields_and_rejects_redirects(self):
+        manager = UpdateManager(UpdateConfig(url="https://policy.example.test/version"))
+        with patch("betoncheck.update_manager.requests.get") as fetch:
+            response = fetch.return_value.__enter__.return_value
+            response.status_code = 200
+            response.json.return_value = {"latest_version": "99.0.0", "min_required_version": "0.0.0"}
+            self.assertEqual(manager.check_on_startup().latest_available, "99.0.0")
+            fetch.assert_called_once_with(manager.cfg.url, timeout=manager.cfg.timeout_s, allow_redirects=False)
+            response.status_code = 302
+            self.assertEqual(manager.check_on_startup().source, "cache")
+            response.json.assert_called_once()
+
 
 class ProjectWindowsTests(TestCase):
     @classmethod
