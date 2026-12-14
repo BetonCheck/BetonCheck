@@ -1,10 +1,10 @@
 # Licenčni sistem BetonChecka
 
-Ena veljavna licenca odpre celoten BetonCheck. Vrsta licence določa evidenco in čas veljavnosti. Izdati je mogoče brezplačno, preizkusno, komercialno ali trajno licenco. Privzeta omejitev je ena naprava.
+Ena veljavna licenca odpre celoten BetonCheck. Vrsta licence določa evidenco in čas veljavnosti. Skrbnik lahko izda sedemdnevno demo licenco, enoletno študentsko, mesečno ali letno komercialno oziroma stalno licenco. Starejša potrdila ohranijo vrsto in veljavnost. Privzeta omejitev je ena naprava.
 
 ## Aktivacija in uporaba
 
-1. V BetonCheckAdmin odprite **Nova licenca**. Vnesite imetnika, e-pošto, vrsto, obdobje veljavnosti in dovoljeno število naprav. Po izdaji je ključ v odložišču.
+1. V BetonCheckAdmin odprite **Nova licenca**. Vnesite imetnika, e-pošto, vrsto in začetek veljavnosti. Ključ po izdaji kopirajte v podrobnostih licence.
 2. V BetonCheck v okno **Aktivacija BetonChecka** prilepite ključ in kliknite **Aktiviraj**. Glavno okno in izbrani projekt se odpreta po uspešni aktivaciji in preverjanju posodobitev.
 3. V **O programu → Licenca** so imetnik, vrsta, veljavnost, zadnje preverjanje, aktivacija in zakrit ključ. Tam so tudi ponovni pregled, menjava ključa in sprostitev naprave. Po uspešni sprostitvi se vrne aktivacijsko okno. Prost sedež je mogoče uporabiti na drugi napravi.
 4. V BetonCheckAdmin lahko podaljšate veljavnost, spremenite status, ponastavite posamezno napravo, pregledate zgodovino in izvozite filtrirano evidenco v CSV. Preklic je trajen. Pri licenci s pretečenim datumom posodobite konec veljavnosti. CSV ne vsebuje celotnih ključev.
@@ -15,7 +15,7 @@ Ena veljavna licenca odpre celoten BetonCheck. Vrsta licence določa evidenco in
 
 Zagonsko okno prikazuje dejanske korake. Spletna preverjanja tečejo zunaj grafične niti. Primarna instanca sprejme datoteke iz drugih zagonov tudi med aktivacijo. Ko je program že odprt, dodaten projekt uporabi obstoječo instanco.
 
-Odjemalec preveri licenco pri vsakem zagonu ter približno vsakih 15 minut med uporabo. Ponovno preverjanje je mogoče sprožiti tudi ročno. Strežnik v podpisanem potrdilu določi čas uporabe brez povezave od nič do sedem dni, največ do izteka licence. Nič zahteva uspešno spletno preverjanje ob vsakem zagonu. Prva aktivacija zahteva spletno povezavo. Znani preklic, deaktivacija ali ponastavitev naprave blokira kasnejšo uporabo istega lokalnega potrdila brez povezave. Odjemalec brez povezave za nov preklic izve najpozneje ob izteku potrdila. Ločena politika posodobitev lahko zahteva internet ali novejšo različico tudi ob veljavni licenci.
+Odjemalec preveri licenco pri vsakem zagonu ter približno vsakih 15 minut med uporabo. Ponovno preverjanje je mogoče sprožiti tudi ročno. Strežnik v podpisanem potrdilu določi čas uporabe brez povezave od nič do sedem dni, največ do izteka licence. Nič zahteva uspešno spletno preverjanje ob vsakem zagonu. Prva aktivacija zahteva spletno povezavo. Znana začasna blokada, razveljavitev, deaktivacija ali ponastavitev naprave blokira kasnejšo uporabo istega lokalnega potrdila brez povezave. Odjemalec brez povezave za nov preklic izve najpozneje ob izteku potrdila. Ločena politika posodobitev lahko zahteva internet ali novejšo različico tudi ob veljavni licenci.
 
 ## Arhitektura in postavitev
 
@@ -28,19 +28,15 @@ Odjemalec preveri licenco pri vsakem zagonu ter približno vsakih 15 minut med u
 
 ## Protokol odjemalca v1
 
-Spodnja tabela je pogodba odjemalca. Obstoječa Bolt Database je že povezana s portalom. Na dejanskem naslovu `https://mtgcxtkmnodwdhcnmoee.supabase.co` in predponi `/functions/v1/betoncheck-v1/license` sta bila preverjena odziv JSON za neveljaven ključ in zdravstveni pregled. Trenutna javna Edge Function še ni pregledana različica iz veje s spletnimi popravki. Nastavitev tega naslova in novega javnega ključa v uporabniški izdaji sledi šele po namestitvenem preskusu s spletno izdano licenco.
+Produkcijski Bolt uporablja pot /functions/v1/betoncheck-v1/license. Namestitveni paket potrebuje izrecno predpono API-ja in pripeti javni ključ, ki se ujema s produkcijskim podpisovalcem. Lokalni preskusni strežnik uporablja predpono /api/v1/license.
 
-| Metoda in pot | Namen |
+| Metoda in dejanje | Namen |
 |---|---|
-| `POST /api/v1/license/activate` | `key` in `device`; vrne podpisano `lease`. |
-| `POST /api/v1/license/validate` | `lease` in `device`; vrne sveže potrdilo. |
-| `POST /api/v1/license/deactivate` | `lease` in `device`; sprosti aktivacijo. |
-| `GET`, `POST /api/v1/admin/licenses` | Evidenca oziroma izdaja. |
-| `GET`, `PUT /api/v1/admin/licenses/{id}` | Podrobnosti oziroma sprememba metapodatkov in statusa. |
-| `POST /api/v1/admin/licenses/{id}/reveal` | Razkrije ključ s sledjo v dnevniku. |
-| `POST /api/v1/admin/licenses/{id}/devices/{activation}/reset` | Ponastavitev naprave ali stare vezave prek oznake `legacy`. |
+| POST activate | Pošlje ključ in psevdonim naprave. Strežnik vrne podpisano potrdilo. |
+| POST validate | Pošlje potrdilo in psevdonim naprave. Strežnik vrne obnovljeno potrdilo ali razlog zavrnitve. |
+| POST deactivate | Pošlje potrdilo in psevdonim naprave ter sprosti aktivacijo. |
 
-`lease` vsebuje Base64 polji `payload` (bajti podpisanega UTF-8 JSON-a) in `signature`. Napake z avtorizacijo in napravo imajo strojno berljivo polje `status`, med drugim `expired`, `revoked`, `other_device`, `invalid_key` in `device_reset`. Skrbniške poti zahtevajo `Authorization: Bearer …`. Uporabniške poti ne potrebujejo skrbniškega žetona.
+Podpisano potrdilo vsebuje polji Base64 payload in signature. Trenutni odjemalec z oznako status_format 2 zahteva ločen status za začasno blokado. Starejši odjemalec v tem primeru še vedno prejme izrecno zavrnitev z obstoječo oznako revoked. Portal uporablja svojo skrbniško prijavo in funkcijo license-admin. Namizni odjemalec ne potrebuje skrbniške seje.
 
 ## Migracija in zamenjava starih ključev
 
@@ -50,7 +46,7 @@ Pred dejanskim uvozom potrdite seznam upravičenih uporabnikov in prehod z modul
 
 ## Preverjanje in odprti koraki
 
-- 102 regresijska testa v odjemalski veji in pet testov API-ja ter migracije v administratorski veji. Pokriti so potek, podaljšanje, preklic, napačen ključ, sočasna aktivacija, druga naprava, ponastavitev, neveljaven podpis, izpad API-ja, obnovitev lokalnega potrdila ter testni uvoz z varnostno kopijo.
+- Regresijski testi so v odjemalskem in spletnem repozitoriju. Pokriti so potek, podaljšanje, preklic, napačen ključ, sočasna aktivacija, druga naprava, ponastavitev, neveljaven podpis, izpad API-ja, obnovitev lokalnega potrdila ter testni uvoz z varnostno kopijo.
 - Namizni preizkus v Windows je uporabil dejanski lokalni API. BetonCheckAdmin je izdal ločeno testno licenco, BetonCheck jo je aktiviral, odprl dva dokumenta v isti instanci in naložil vseh 22 modulov. Po izklopu testnega API-ja je zagon prek povezave datotek v Windows uporabil veljavno predpomnjeno potrdilo in odprl izbrano datoteko `.bck`.
 - Izveden je bil suhi pregled lokalnih evidenc in preverjen podpis enega lokalnega arhiva s pripadajočim starim javnim ključem. Dejanske uporabniške licence in njihova vezava se niso spreminjale. Produkcijski javni naslov API-ja, namestitev produkcijske izdaje in upravljavec gostovanja še niso potrjeni.
 - Nameščeni `BetonCheck.exe` je v ločenem profilu sprejel testni ključ prek lokalnega HTTPS in odprl glavno okno. Neznana CA je bila zavrnjena. Objavljena domena `betoncheck.bolt.host` je pri preverjanju POST na `/api/v1/license/activate` vrnila 404 HTML. To še ni potrditev produkcijske integracije.

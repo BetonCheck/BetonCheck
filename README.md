@@ -25,7 +25,7 @@ Upravljana izdaja lahko v nastavitvah paketa določi `version_policy_url`. Polit
 
 ## Aktivacija BetonChecka
 
-Licenčni ključ iz spletnega portala BetonCheck odpre vse računske module. Ob prvem zagonu ga prilepite v aktivacijsko okno. Stanje in veljavnost lahko pozneje pregledate v **O programu → Licenca**. Za postavitev API-ja, začasno delo brez povezave in migracijo glejte [Licenčni sistem](LICENSE_SYSTEM.md).
+Ena veljavna licenca iz spletnega portala BetonCheck odpre vse računske module, ki so vključeni v namestitev. Ob prvem zagonu ga prilepite v aktivacijsko okno. Stanje in veljavnost lahko pozneje pregledate v **O programu → Licenca**. Za postavitev API-ja, začasno delo brez povezave in migracijo glejte [Licenčni sistem](LICENSE_SYSTEM.md).
 
 ## Kontrole MSN in MSU
 
@@ -48,4 +48,4 @@ Na začetnem zaslonu lahko ustvarite projekt iz predloge **AB nosilec**, **AB st
 
 `build\build_windows.bat` pripravi `BetonCheck.exe`. `build\install_windows.ps1` namesti izvršno datoteko za trenutnega uporabnika in registrira odpiranje `.bck` z BetonCheckom. Pri neposrednem zagonu iz izvorne mape lahko datoteke povežete z `venv\Scripts\python.exe run.py --register-project-files`.
 
-Postopek `windows-release` na zahtevo izdela ZIP in SHA-256. Zahteva ujemanje različice z `APP_VERSION` ter preverjeno javno nastavitev licenčnega API-ja. Pred objavo namestitvene izdaje preverite aktivacijo v nameščeni različici. [Navodila za distribucijo](https://github.com/BetonCheck/BCAdmin/blob/feature/bolt-distribution-commerce/docs/BOLT_COMMERCE.md)
+Postopek `windows-release` na zahtevo izdela ZIP in SHA-256. Zahteva ujemanje različice z `APP_VERSION` ter preverjeno javno nastavitev licenčnega API-ja. Pred objavo namestitvene izdaje preverite aktivacijo v nameščeni različici. [Navodila za distribucijo](https://github.com/BetonCheck/BCAdmin/blob/fix/admin-dashboard-legacy-data/docs/WEB_DEPLOYMENT.md)

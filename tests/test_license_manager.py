@@ -88,6 +88,16 @@ class LicenseManagerTests(unittest.TestCase):
             self.assertEqual(self.manager.activate("BOGUS").status, "invalid_key")
         self.assertEqual(self.manager.storage.read(), self.signed())
 
+    def test_temporary_block_closes_offline_access_until_an_online_check_succeeds(self):
+        lease = self.signed(plan_code="student")
+        self.manager.storage.write(lease)
+        with patch.object(self.manager, "_call", side_effect=[("blocked", None), ("unavailable", None),
+                                                              ("valid", {"lease": lease})]) as call:
+            self.assertEqual(self.manager.verify().status, "blocked")
+            self.assertEqual(self.manager.verify().status, "unavailable")
+            self.assertEqual(self.manager.verify().claims["plan_code"], "student")
+            self.assertEqual(call.call_args.args[1]["status_format"], 2)
+
     def test_server_controls_policy_up_to_seven_days_and_can_require_online(self):
         now = self.claims["checked_at"]
         for days in (0, 7, 8):

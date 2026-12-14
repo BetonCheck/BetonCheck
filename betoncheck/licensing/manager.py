@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from betoncheck.licensing.lease_storage import LeaseStorage
 
-DENIALS = {"expired", "revoked", "other_device", "invalid_key", "inactive", "not_started", "device_reset"}
+DENIALS = {"expired", "revoked", "blocked", "other_device", "invalid_key", "inactive", "not_started", "device_reset"}
 INVALID = (KeyError, TypeError, ValueError, InvalidSignature, OSError)
 MAX_OFFLINE = timedelta(days=7)
 SERVER_CLOCK_TOLERANCE = timedelta(minutes=5)
@@ -100,6 +100,8 @@ class LicenseManager:
             raise DeviceMismatch("Receipt belongs to another device")
         if any(not isinstance(claims[field], str) for field in ("license_id", "activation_id", "holder", "masked_key")):
             raise ValueError("Invalid claim types")
+        if not isinstance(claims.get("plan_code"), str):
+            claims.pop("plan_code", None)
         checked = instant(claims["checked_at"])
         offline = instant(claims["offline_until"])
         starts = instant(claims["starts_at"])
@@ -147,7 +149,7 @@ class LicenseManager:
         return "error", None
 
     def _exchange(self, action, body):
-        status, response = self._call(action, {**body, "device": self.device})
+        status, response = self._call(action, {**body, "device": self.device, "status_format": 2})
         if status != "valid":
             return LicenseResult(status)
         try:
