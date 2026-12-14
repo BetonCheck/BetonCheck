@@ -1,5 +1,10 @@
 # Razvojni dnevnik
 
+## 14. december 2026 · Uskladitev stanj licence
+
+- Namizni odjemalec prikaže oznako licenčnega paketa iz podpisanega potrdila in razlikuje začasno blokado od trajne razveljavitve. Znana blokada prekine tudi uporabo predpomnjenega potrdila brez povezave, dokler je znova ne potrdi strežnik.
+- Preverjenih je bilo 106 lokalnih regresijskih testov. Produkcijski preizkus nameščene izdaje čaka na spletno objavo in obnovljeno podpisovanje.
+
 ## 11. december 2026 · Nakup licence brez uporabniškega računa
 
 - Aktivacija ponuja spletni povezavi za demo in nakup ter kontaktni naslov podpore. Pogled veljavne licence prikaže preostale dni in omogoča prehod na spletno podaljšanje.
