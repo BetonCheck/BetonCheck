@@ -15,6 +15,7 @@ from betoncheck.gui.license_ui import LicenseDialog, LicenseWorker, StartupSplas
 from betoncheck.gui.startup import Startup
 from betoncheck.licensing.manager import LicenseManager, LicenseResult, licensing_origin
 from betoncheck.licensing.lease_storage import DPAPI_HEADER
+from betoncheck.licensing import settings
 from betoncheck.localization import set_ui_language
 
 
@@ -32,7 +33,7 @@ class LicenseManagerTests(unittest.TestCase):
                        "offline_until": (self.now + timedelta(days=1)).isoformat()}
 
     def client(self, device="a" * 64):
-        return LicenseManager(self.root, "http://127.0.0.1:8080", self.pin, device=device, clock=lambda: self.now)
+        return LicenseManager(self.root, "https://example.invalid", self.pin, device=device, clock=lambda: self.now)
 
     def signed(self, **override):
         payload = json.dumps(self.claims | override).encode()
@@ -73,8 +74,8 @@ class LicenseManagerTests(unittest.TestCase):
         with patch.object(self.manager, "_call", return_value=("unavailable", None)):
             self.assertEqual(self.manager.verify().status, "expired")
 
-    def test_http_allowed_only_on_loopback(self):
-        for unsafe in ("http://example.invalid", "https://name:password@example.invalid",
+    def test_only_https_origin(self):
+        for unsafe in ("http://example.invalid", "http://127.0.0.1:8080", "https://name:password@example.invalid",
                        "https://example.invalid?forward=1", "https://example.invalid/other"):
             with self.assertRaises(ValueError):
                 licensing_origin(unsafe)
@@ -82,11 +83,38 @@ class LicenseManagerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 LicenseManager(self.root, "https://example.invalid", self.pin, api_prefix=unsafe, device="a" * 64)
 
+    def test_runtime_accepts_only_production_bolt_configuration(self):
+        with patch.object(settings, "__file__", str(self.root / "settings.py")):
+            with patch.dict("os.environ", {"BETONCHECK_LICENSE_SERVER_URL": "https://example.invalid",
+                                           "BETONCHECK_LICENSE_PUBLIC_KEY": self.pin.decode()}):
+                self.assertIsNone(settings.configured_manager(self.root))
+            deployment = self.root / "deployment.json"
+            public = {"ed25519_public_key": self.pin.decode()}
+            for override in ({"origin": "https://localhost"}, {"api_prefix": "/api/v1/license"},
+                             {"test_ca": "loopback-test-ca.pem"}):
+                deployment.write_text(json.dumps(public | override), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    settings.configured_manager(self.root)
+            deployment.write_text(json.dumps(public), encoding="utf-8")
+            manager = settings.configured_manager(self.root)
+            self.assertEqual(manager.origin, settings.BOLT_ORIGIN)
+            self.assertEqual(manager.api_prefix, settings.BOLT_LICENSE_PREFIX)
+
     def test_invalid_key_leaves_existing_lease_intact(self):
         self.manager.storage.write(self.signed())
         with patch.object(self.manager, "_call", return_value=("invalid_key", None)):
             self.assertEqual(self.manager.activate("BOGUS").status, "invalid_key")
         self.assertEqual(self.manager.storage.read(), self.signed())
+
+    def test_temporary_block_closes_offline_access_until_an_online_check_succeeds(self):
+        lease = self.signed(plan_code="student")
+        self.manager.storage.write(lease)
+        with patch.object(self.manager, "_call", side_effect=[("blocked", None), ("unavailable", None),
+                                                              ("valid", {"lease": lease})]) as call:
+            self.assertEqual(self.manager.verify().status, "blocked")
+            self.assertEqual(self.manager.verify().status, "unavailable")
+            self.assertEqual(self.manager.verify().claims["plan_code"], "student")
+            self.assertEqual(call.call_args.args[1]["status_format"], 2)
 
     def test_server_controls_policy_up_to_seven_days_and_can_require_online(self):
         now = self.claims["checked_at"]

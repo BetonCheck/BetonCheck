@@ -11,28 +11,29 @@ Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
     $sourceVersion = & $pythonPath -c "from betoncheck.versioning import APP_VERSION; print(APP_VERSION)"
     if ($LASTEXITCODE -ne 0 -or $sourceVersion -ne $Version) { throw 'Release version must equal APP_VERSION.' }
-    $origin = [uri]$env:BCK_RELEASE_ORIGIN
     $versionPolicy = $env:BCK_RELEASE_VERSION_URL
-    if (-not $origin.IsAbsoluteUri -or $origin.Scheme -ne 'https' -or $origin.IsLoopback -or
-        $origin.UserInfo -or $origin.AbsolutePath -ne '/' -or $origin.Query -or $origin.Fragment) {
-        throw 'A production HTTPS licensing origin is required.'
+    $boltPolicy = & $pythonPath -c "from betoncheck.licensing.settings import BOLT_VERSION_URL; print(BOLT_VERSION_URL)"
+    if ($LASTEXITCODE -ne 0 -or -not $versionPolicy -or $versionPolicy -cne $boltPolicy) {
+        throw 'Set BCK_RELEASE_VERSION_URL to the production Bolt version-policy URL.'
     }
-    if ($versionPolicy) {
-        $policy = [uri]$versionPolicy
-        if (-not $policy.IsAbsoluteUri -or $policy.Scheme -ne 'https' -or $policy.IsLoopback -or $policy.UserInfo) {
-            throw 'The version policy must use a public HTTPS URL.'
-        }
-    }
+    if (-not $env:BCK_RELEASE_PUBLIC_KEY) { throw 'Set the trusted production Ed25519 public key.' }
     $pin = [Convert]::FromBase64String($env:BCK_RELEASE_PUBLIC_KEY)
     if ($pin.Length -ne 32) { throw 'Expected a Base64-encoded raw Ed25519 public key.' }
-    $prefix = $env:BCK_RELEASE_API_PREFIX
-    if ($prefix -notmatch '^(/[a-zA-Z0-9._~-]+)+$') { throw 'Provide the validated license API prefix.' }
     $configuration = Join-Path (Get-Location).Path 'betoncheck/licensing/deployment.json'
     if (Test-Path -LiteralPath $configuration) { throw 'Use a clean checkout without an existing deployment.json.' }
+    $healthUrl = & $pythonPath -c "from betoncheck.licensing.settings import BOLT_ORIGIN, BOLT_LICENSE_PREFIX; print(BOLT_ORIGIN + BOLT_LICENSE_PREFIX.removesuffix('/license') + '/healthz')"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not load the production Bolt endpoint.' }
+    try {
+        $health = Invoke-RestMethod -Uri $healthUrl -MaximumRedirection 0 -TimeoutSec 15
+    } catch {
+        throw 'Production Bolt licensing health check failed. Verify the signing keys and the database before building a release.'
+    }
+    if ($health.status -cne 'ok' -or $health.service -cne 'betoncheck-v1-license' -or $health.version -ne 1 -or
+        $health.public_key_b64 -cne [Convert]::ToBase64String($pin)) {
+        throw 'Production Bolt licensing is not ready or its public signing key differs from the trusted release key.'
+    }
     $public = @{
-        origin = $origin.GetLeftPart([UriPartial]::Authority)
-        ed25519_public_key = $env:BCK_RELEASE_PUBLIC_KEY
-        api_prefix = $prefix
+        ed25519_public_key = [Convert]::ToBase64String($pin)
         version_policy_url = $versionPolicy
     }
     try {

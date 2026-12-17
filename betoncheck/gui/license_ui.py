@@ -19,6 +19,7 @@ STATUS = {
     "unactivated": "Ta naprava še ni aktivirana.",
     "expired": "Licenca je potekla.",
     "revoked": "Licenca je preklicana.",
+    "blocked": "Licenca je začasno blokirana.",
     "other_device": "Doseženo je dovoljeno število naprav ali je licenca vezana na staro napravo.",
     "invalid_key": "Licenčni ključ ni veljaven.",
     "unavailable": "Licenčni strežnik ni dosegljiv. Poskusite znova, ko bo povezava na voljo.",
@@ -30,6 +31,8 @@ STATUS = {
     "configuration": "Licenčni strežnik ali javni ključ za preverjanje še ni nastavljen.",
 }
 KINDS = {"free": "Brezplačna", "trial": "Preizkusna", "commercial": "Komercialna", "permanent": "Trajna"}
+PLANS = {"demo": "Demo – 7 dni", "student": "Študentska – 1 leto", "monthly": "Komercialna – 1 mesec",
+         "annual": "Komercialna – 1 leto", "permanent": "Trajna"}
 LICENSES_URL = "https://betoncheck.bolt.host/licence"
 SUPPORT_URL = "mailto:milan.hapok@gmail.com"
 
@@ -255,7 +258,7 @@ class LicenseDialog(QDialog):
         checked = claims.get("checked_at")
         values = {
             "Imetnik licence": claims.get("holder"),
-            "Vrsta licence": tr(KINDS[claims["kind"]]) if claims else "",
+            "Vrsta licence": tr(PLANS.get(claims.get("plan_code"), KINDS[claims["kind"]])) if claims else "",
             "Datum aktivacije": self._date(activated) if activated else "",
             "Velja do": self._date(expiration) if expiration else tr("Brez časovne omejitve"),
             "Preostali dnevi": self._remaining_days(expiration) if expiration else "",

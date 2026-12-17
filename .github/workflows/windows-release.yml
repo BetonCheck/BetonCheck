@@ -1,5 +1,8 @@
-name: BetonCheck Windows release candidate
+name: BetonCheck Windows release
 on:
+  push:
+    tags:
+      - 'v[0-9]*'
   workflow_dispatch:
     inputs:
       version:
@@ -10,18 +13,40 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   package:
     runs-on: windows-latest
     environment: windows-release
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
-      RELEASE_VERSION: ${{ inputs.version }}
-      BCK_RELEASE_ORIGIN: ${{ vars.BCK_RELEASE_ORIGIN }}
       BCK_RELEASE_PUBLIC_KEY: ${{ vars.BCK_RELEASE_PUBLIC_KEY }}
-      BCK_RELEASE_API_PREFIX: ${{ vars.BCK_RELEASE_API_PREFIX }}
       BCK_RELEASE_VERSION_URL: ${{ vars.BCK_RELEASE_VERSION_URL }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate release version and source
+        id: version
+        shell: pwsh
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          $version = $env:REQUESTED_VERSION
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+              $version = $env:GITHUB_REF_NAME.Substring(1)
+              git merge-base --is-ancestor HEAD "origin/$env:DEFAULT_BRANCH"
+              if ($LASTEXITCODE -ne 0) { throw 'Tag a commit that is already on the default branch.' }
+          }
+          if ($version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+              throw 'Use a stable version such as 1.0.0, with a v prefix on Git tags.'
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -29,6 +54,8 @@ jobs:
       - run: python -m pip install -r requirements.txt 'pyinstaller>=6,<7'
       - name: Validate release configuration and build Windows archive
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: ./build/release_windows.ps1 -Python (Get-Command python).Source -Version $env:RELEASE_VERSION -OutputDirectory "${{ runner.temp }}/betoncheck-release"
       - uses: actions/upload-artifact@v4
         with:
@@ -37,3 +64,60 @@ jobs:
             ${{ runner.temp }}/betoncheck-release/BetonCheck-*-windows-x64.zip
             ${{ runner.temp }}/betoncheck-release/BetonCheck-*-windows-x64.zip.sha256
           if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: windows-release-publication
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BetonCheck-windows-x64
+          path: release
+      - name: Verify the archive and publish the GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          $tag = "v$env:RELEASE_VERSION"
+          if ($env:GITHUB_REF_NAME -cne $tag) { throw 'The release tag must match the packaged version.' }
+          $file = "BetonCheck-$env:RELEASE_VERSION-windows-x64.zip"
+          $archive = Join-Path release $file
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          $checksum = (Get-Content -Raw -LiteralPath "$archive.sha256").Trim()
+          if ($checksum -cne "$hash  $file") { throw 'Release archive checksum mismatch.' }
+          $publishedTags = gh release list --repo $env:GITHUB_REPOSITORY --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify the current published versions.' }
+          foreach ($publishedTag in $publishedTags) {
+              if ($publishedTag -match '^v?([0-9]+\.[0-9]+\.[0-9]+)$' -and [version]$Matches[1] -ge [version]$env:RELEASE_VERSION) {
+                  throw 'A stable release with the same or a newer version is already public.'
+              }
+          }
+          gh release create $tag $archive "$archive.sha256" --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes --title "BetonCheck $env:RELEASE_VERSION"
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub Release publication failed. Check whether a draft already exists.' }
+      - name: Confirm the public Bolt version policy
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          $expected = 'https://mtgcxtkmnodwdhcnmoee.supabase.co/functions/v1/storefront/version'
+          for ($attempt = 0; $attempt -lt 6; $attempt++) {
+              try {
+                  $policy = Invoke-RestMethod -Uri $expected -MaximumRedirection 0 -TimeoutSec 10
+                  if ($policy.latest_version -ceq $env:RELEASE_VERSION -and
+                      $policy.min_required_version -match '^v?[0-9]+\.[0-9]+\.[0-9]+$' -and
+                      [version]($policy.min_required_version.TrimStart('v')) -le [version]$env:RELEASE_VERSION) {
+                      exit 0
+                  }
+              } catch {
+                  Write-Warning 'Bolt version policy is temporarily unavailable.'
+              }
+              if ($attempt -lt 5) { Start-Sleep -Seconds 10 }
+          }
+          throw 'GitHub Release is public, but Bolt did not return its version. Check storefront before announcing the release.'

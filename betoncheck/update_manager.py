@@ -65,7 +65,7 @@ class UpdateManager:
         return {"min_required_version": required, "latest_version": latest}
 
     def fetch_policy_online(self) -> dict:
-        with requests.get(self.cfg.url, timeout=self.cfg.timeout_s) as response:
+        with requests.get(self.cfg.url, timeout=self.cfg.timeout_s, allow_redirects=False) as response:
             if response.status_code != 200:
                 raise UpdateError(f"Spletna politika različic je vrnila HTTP {response.status_code}.")
             return self._parse_policy(response.json())
